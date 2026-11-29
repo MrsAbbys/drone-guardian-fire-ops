@@ -1,11 +1,63 @@
-[gd_scene load_steps=5 format=3 uid="uid://mainmenu_fireops01"]
+[gd_scene format=3 uid="uid://bat7t5p8jjyrk"]
 
-[ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="1_menu"]
-[ext_resource type="Theme" path="res://assets/ui/menu_theme.tres" id="2_theme"]
+[ext_resource type="Script" uid="uid://dlghy16eihucm" path="res://scripts/ui/main_menu.gd" id="1_menu"]
+[ext_resource type="Theme" uid="uid://45583sxrgwps" path="res://assets/ui/menu_theme.tres" id="2_theme"]
 [ext_resource type="Texture2D" path="res://assets/ui/menu_background.png" id="3_background"]
-[ext_resource type="Texture2D" path="res://imagenes_sargento/bien.jpg" id="4_portrait"]
+[ext_resource type="Texture2D" uid="uid://d3cxs7e6f6wnr" path="res://imagenes_sargento/bien.jpg" id="4_portrait"]
 
-[node name="MainMenu" type="Control"]
+[sub_resource type="StyleBoxFlat" id="FireOpsPill"]
+content_margin_left = 12.0
+content_margin_top = 3.0
+content_margin_right = 12.0
+content_margin_bottom = 3.0
+bg_color = Color(0.015, 0.045, 0.07, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0, 0.941176, 1, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 3
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 3
+shadow_color = Color(0, 0.85, 0.95, 0.3)
+shadow_size = 5
+
+[sub_resource type="StyleBoxFlat" id="PilotPointsBadge"]
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+bg_color = Color(0.045, 0.055, 0.07, 0.96)
+border_width_left = 3
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.721569, 0, 0.95)
+corner_radius_top_left = 10
+corner_radius_top_right = 2
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 2
+shadow_color = Color(1, 0.5, 0, 0.2)
+shadow_size = 5
+
+[sub_resource type="StyleBoxFlat" id="PilotCardPanel"]
+content_margin_left = 12.0
+content_margin_top = 10.0
+content_margin_right = 12.0
+content_margin_bottom = 10.0
+bg_color = Color(0.025, 0.04, 0.06, 0.96)
+border_width_left = 2
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.415686, 0, 0.9)
+corner_radius_top_left = 10
+corner_radius_top_right = 2
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 2
+
+[node name="MainMenu" type="Control" unique_id=231716505]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -15,7 +67,7 @@ grow_vertical = 2
 theme = ExtResource("2_theme")
 script = ExtResource("1_menu")
 
-[node name="MenuArtBackground" type="TextureRect" parent="."]
+[node name="MenuArtBackground" type="TextureRect" parent="." unique_id=1877404154]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -26,250 +78,308 @@ mouse_filter = 2
 texture = ExtResource("3_background")
 expand_mode = 1
 stretch_mode = 6
+modulate = Color(0.14, 0.18, 0.26, 0.5)
 
-[node name="FrontUILayer" type="CanvasLayer" parent="."]
-layer = 10
-
-[node name="MainPanel" type="PanelContainer" parent="FrontUILayer"]
+[node name="MenuObsidianOverlay" type="ColorRect" parent="."]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 22.0
-offset_top = 18.0
-offset_right = -22.0
-offset_bottom = -18.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.01, 0.025, 0.045, 0.76)
+
+[node name="FrontUILayer" type="CanvasLayer" parent="." unique_id=1800765092]
+layer = 10
+
+[node name="MainPanel" type="PanelContainer" parent="FrontUILayer" unique_id=1531081548]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 12.0
+offset_top = 10.0
+offset_right = -12.0
+offset_bottom = -10.0
 grow_horizontal = 2
 grow_vertical = 2
 theme = ExtResource("2_theme")
 
-[node name="ContentMargin" type="MarginContainer" parent="FrontUILayer/MainPanel"]
+[node name="ContentMargin" type="MarginContainer" parent="FrontUILayer/MainPanel" unique_id=19518882]
 layout_mode = 2
 theme_override_constants/margin_left = 16
 theme_override_constants/margin_top = 12
 theme_override_constants/margin_right = 16
 theme_override_constants/margin_bottom = 12
 
-[node name="MainColumn" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin"]
+[node name="MainColumn" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin" unique_id=1384617652]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="HeaderBox" type="HBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn"]
-custom_minimum_size = Vector2(0, 84)
+[node name="HeaderBox" type="HBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn" unique_id=2001090255]
+custom_minimum_size = Vector2(0, 94)
 layout_mode = 2
-theme_override_constants/separation = 24
+theme_override_constants/separation = 18
 
-[node name="BrandBlock" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox"]
-custom_minimum_size = Vector2(390, 0)
+[node name="BrandBlock" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox" unique_id=1578964929]
+custom_minimum_size = Vector2(400, 0)
 layout_mode = 2
 theme_override_constants/separation = 0
 
-[node name="SystemLabel" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox/BrandBlock"]
+[node name="SystemLabel" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox/BrandBlock" unique_id=1370225297]
 layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.96, 0.9, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.95)
+theme_override_constants/shadow_offset_x = 3
+theme_override_constants/shadow_offset_y = 4
 theme_override_font_sizes/font_size = 40
 text = "DRONE GUARDIAN"
 
-[node name="AccentLine" type="ColorRect" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox/BrandBlock"]
-custom_minimum_size = Vector2(190, 4)
+[node name="AccentLine" type="ColorRect" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox/BrandBlock" unique_id=855872153]
+custom_minimum_size = Vector2(260, 4)
 layout_mode = 2
 color = Color(1, 0.36, 0.08, 1)
 
-[node name="FireOpsLabel" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox/BrandBlock"]
+[node name="FireOpsPill" type="PanelContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox/BrandBlock"]
+custom_minimum_size = Vector2(150, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.48, 0.14, 1)
+theme_override_styles/panel = SubResource("FireOpsPill")
+
+[node name="FireOpsLabel" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox/BrandBlock/FireOpsPill" unique_id=1842747486]
+layout_mode = 2
+theme_override_colors/font_color = Color(0, 0.941176, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.9)
+theme_override_constants/shadow_offset_x = 1
+theme_override_constants/shadow_offset_y = 2
 theme_override_font_sizes/font_size = 20
 text = "FIRE OPS"
+horizontal_alignment = 1
 
-[node name="HeaderTag" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox"]
+[node name="HeaderTag" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox" unique_id=1301244781]
+visible = false
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0, 0.941176, 1, 1)
+text = "CENTRO DE OPERACIONES"
 horizontal_alignment = 2
 vertical_alignment = 1
-text = "CENTRO DE OPERACIONES"
 
-[node name="MainArea" type="HBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn"]
+[node name="PilotPointsBadge" type="PanelContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox"]
+custom_minimum_size = Vector2(190, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("PilotPointsBadge")
+
+[node name="PilotBadgeContent" type="HBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox/PilotPointsBadge"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="PilotRankMark" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox/PilotPointsBadge/PilotBadgeContent"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.721569, 0, 1)
+theme_override_font_sizes/font_size = 30
+text = "★"
+
+[node name="PilotPointsValue" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox/PilotPointsBadge/PilotBadgeContent"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.721569, 0, 1)
+theme_override_font_sizes/font_size = 20
+text = "0 PTS"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="MainArea" type="HBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn" unique_id=1830627703]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 12
 
-[node name="Sidebar" type="PanelContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea"]
-custom_minimum_size = Vector2(294, 0)
+[node name="Sidebar" type="PanelContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea" unique_id=1717869465]
+custom_minimum_size = Vector2(320, 0)
 layout_mode = 2
 theme = ExtResource("2_theme")
 
-[node name="SidebarContent" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar"]
+[node name="SidebarContent" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar" unique_id=1958301855]
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="BtnDeploy" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent"]
-custom_minimum_size = Vector2(246, 40)
+[node name="BtnDeploy" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent" unique_id=2000985546]
+custom_minimum_size = Vector2(292, 42)
 layout_mode = 2
-focus_mode = 2
+theme_type_variation = &"MenuDeployButton"
 text = "Desplegar"
 alignment = 0
 
-[node name="BtnMultiplayer" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent"]
-custom_minimum_size = Vector2(246, 40)
+[node name="BtnHangar360" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent"]
+custom_minimum_size = Vector2(292, 42)
 layout_mode = 2
-focus_mode = 2
+theme_type_variation = &"NeonButton"
+text = "HANGAR (360°)"
+alignment = 0
+
+[node name="BtnMultiplayer" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent" unique_id=423818502]
+custom_minimum_size = Vector2(292, 40)
+layout_mode = 2
 text = "Multijugador"
 alignment = 0
 
-[node name="BtnHangar" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent"]
-custom_minimum_size = Vector2(246, 40)
+[node name="BtnHangar" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent" unique_id=886451325]
+custom_minimum_size = Vector2(292, 40)
 layout_mode = 2
-focus_mode = 2
 text = "Hangar"
 alignment = 0
 
-[node name="BtnTraining" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent"]
-custom_minimum_size = Vector2(246, 40)
+[node name="BtnTraining" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent" unique_id=1728422343]
+custom_minimum_size = Vector2(292, 40)
 layout_mode = 2
-focus_mode = 2
 text = "Entrenamiento"
 alignment = 0
 
-[node name="BtnLaboratory" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent"]
-custom_minimum_size = Vector2(246, 40)
+[node name="BtnLaboratory" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent" unique_id=144994561]
+custom_minimum_size = Vector2(292, 40)
 layout_mode = 2
-focus_mode = 2
 text = "Laboratorio"
 alignment = 0
 
-[node name="BtnSettings" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent"]
-custom_minimum_size = Vector2(246, 40)
+[node name="BtnSettings" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent" unique_id=523933302]
+custom_minimum_size = Vector2(292, 40)
 layout_mode = 2
-focus_mode = 2
 text = "Ajustes"
 alignment = 0
 
-[node name="BtnExit" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent"]
-custom_minimum_size = Vector2(246, 40)
+[node name="BtnExit" type="Button" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent" unique_id=953986735]
+custom_minimum_size = Vector2(292, 40)
 layout_mode = 2
-focus_mode = 2
 theme_type_variation = &"SecondaryButton"
 text = "Salir"
 alignment = 0
 
-[node name="SidebarSpacer" type="Control" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent"]
+[node name="SidebarSpacer" type="Control" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent" unique_id=200616888]
 layout_mode = 2
 size_flags_vertical = 3
 
-[node name="HartmanCard" type="PanelContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent"]
-custom_minimum_size = Vector2(0, 96)
+[node name="HartmanCard" type="PanelContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent" unique_id=573637684]
+custom_minimum_size = Vector2(0, 126)
 layout_mode = 2
 theme = ExtResource("2_theme")
+theme_override_styles/panel = SubResource("PilotCardPanel")
 
-[node name="HartmanContent" type="HBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent/HartmanCard"]
+[node name="HartmanContent" type="HBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent/HartmanCard" unique_id=498226216]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="HartmanPortrait" type="TextureRect" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent/HartmanCard/HartmanContent"]
-custom_minimum_size = Vector2(66, 74)
+[node name="HartmanPortrait" type="TextureRect" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent/HartmanCard/HartmanContent" unique_id=1378633085]
+custom_minimum_size = Vector2(82, 102)
 layout_mode = 2
 mouse_filter = 2
 texture = ExtResource("4_portrait")
 expand_mode = 1
 stretch_mode = 6
 
-[node name="HartmanText" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent/HartmanCard/HartmanContent"]
+[node name="HartmanText" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent/HartmanCard/HartmanContent" unique_id=215592074]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 3
 
-[node name="HartmanName" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent/HartmanCard/HartmanContent/HartmanText"]
+[node name="HartmanName" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent/HartmanCard/HartmanContent/HartmanText" unique_id=1977610121]
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.48, 0.14, 1)
 text = "SARGENTO HARTMAN"
 
-[node name="HartmanAdvice" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent/HartmanCard/HartmanContent/HartmanText"]
+[node name="HartmanAdvice" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Sidebar/SidebarContent/HartmanCard/HartmanContent/HartmanText" unique_id=77740045]
 layout_mode = 2
 size_flags_vertical = 3
+theme_override_font_sizes/font_size = 13
 text = "Mantén la calma y prioriza la misión."
 autowrap_mode = 3
 
-[node name="Workspace" type="PanelContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea"]
+[node name="Workspace" type="PanelContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea" unique_id=1550347283]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 theme = ExtResource("2_theme")
 
-[node name="WorkspaceContent" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Workspace"]
+[node name="WorkspaceContent" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Workspace" unique_id=364911813]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="SectionTitle" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Workspace/WorkspaceContent"]
+[node name="SectionTitle" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Workspace/WorkspaceContent" unique_id=238883753]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.48, 0.14, 1)
+theme_override_colors/font_color = Color(0, 0.941176, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.9)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
 theme_override_font_sizes/font_size = 28
 text = "DESPLEGAR"
 
-[node name="SectionAccent" type="ColorRect" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Workspace/WorkspaceContent"]
+[node name="SectionAccent" type="ColorRect" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Workspace/WorkspaceContent" unique_id=1069250357]
 custom_minimum_size = Vector2(0, 2)
 layout_mode = 2
-color = Color(1, 0.36, 0.08, 0.8)
+color = Color(0, 0.941176, 1, 0.95)
 
-[node name="SectionBody" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Workspace/WorkspaceContent"]
+[node name="SectionBody" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/MainArea/Workspace/WorkspaceContent" unique_id=1010189925]
 layout_mode = 2
 size_flags_vertical = 3
 theme_override_constants/separation = 12
 
-[node name="StatusFooter" type="PanelContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn"]
+[node name="StatusFooter" type="PanelContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn" unique_id=724440198]
 custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 theme = ExtResource("2_theme")
 
-[node name="StatusRow" type="HBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter"]
+[node name="StatusRow" type="HBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter" unique_id=1562727112]
 layout_mode = 2
 theme_override_constants/separation = 16
 
-[node name="ZoneStatus" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow"]
+[node name="ZoneStatus" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow" unique_id=142110845]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="ZoneTitle" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/ZoneStatus"]
+[node name="ZoneTitle" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/ZoneStatus" unique_id=1908499040]
 layout_mode = 2
+theme_override_colors/font_color = Color(0, 0.941176, 1, 1)
 text = "ZONA"
 
-[node name="ZoneValue" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/ZoneStatus"]
+[node name="ZoneValue" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/ZoneStatus" unique_id=577625489]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.48, 0.14, 1)
+theme_override_colors/font_color = Color(0, 0.941176, 1, 1)
 text = "—"
 
-[node name="WindStatus" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow"]
+[node name="WindStatus" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow" unique_id=1677211344]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="WindTitle" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/WindStatus"]
+[node name="WindTitle" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/WindStatus" unique_id=178653999]
 layout_mode = 2
+theme_override_colors/font_color = Color(0, 0.941176, 1, 1)
 text = "VIENTO"
 
-[node name="WindValue" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/WindStatus"]
+[node name="WindValue" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/WindStatus" unique_id=1343063688]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.48, 0.14, 1)
+theme_override_colors/font_color = Color(1, 0.721569, 0, 1)
 text = "—"
 
-[node name="ThreatStatus" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow"]
+[node name="ThreatStatus" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow" unique_id=601405361]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="ThreatTitle" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/ThreatStatus"]
+[node name="ThreatTitle" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/ThreatStatus" unique_id=1084765099]
 layout_mode = 2
+theme_override_colors/font_color = Color(0, 0.941176, 1, 1)
 text = "AMENAZA"
 
-[node name="ThreatValue" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/ThreatStatus"]
+[node name="ThreatValue" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/ThreatStatus" unique_id=1705194574]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.48, 0.14, 1)
+theme_override_colors/font_color = Color(1, 0.415686, 0, 1)
 text = "—"
 
-[node name="TimeStatus" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow"]
+[node name="TimeStatus" type="VBoxContainer" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow" unique_id=587943751]
 layout_mode = 2
 size_flags_horizontal = 3
 
-[node name="TimeTitle" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/TimeStatus"]
+[node name="TimeTitle" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/TimeStatus" unique_id=1224329195]
 layout_mode = 2
+theme_override_colors/font_color = Color(0, 0.941176, 1, 1)
 text = "HORA LOCAL"
 
-[node name="TimeValue" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/TimeStatus"]
+[node name="TimeValue" type="Label" parent="FrontUILayer/MainPanel/ContentMargin/MainColumn/StatusFooter/StatusRow/TimeStatus" unique_id=98250016]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.48, 0.14, 1)
+theme_override_colors/font_color = Color(1, 0.721569, 0, 1)
 text = "—"

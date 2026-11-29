@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/pantalla_carga.gd" id="1_pantalla_carga"]
+
+[node name="PantallaCarga" type="CanvasLayer"]
+layer = 1
+script = ExtResource("1_pantalla_carga")

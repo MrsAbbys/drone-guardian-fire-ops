@@ -935,6 +935,13 @@ func registrar_agua_usada(peer_id: int, cantidad: float) -> void:
 	estadisticas["agua_usada"] = float(estadisticas.get("agua_usada", 0.0)) + cantidad
 	_estadisticas_jugadores[peer_id] = estadisticas
 
+func obtener_total_celdas_apagadas() -> int:
+	var total: int = 0
+	for estadisticas: Variant in _estadisticas_jugadores.values():
+		if estadisticas is Dictionary:
+			total += int(estadisticas.get("celdas_apagadas", 0))
+	return total
+
 func _asegurar_estadisticas_jugador(peer_id: int) -> Dictionary:
 	var estadisticas: Dictionary = _estadisticas_jugadores.get(peer_id, {})
 	if estadisticas.is_empty():
@@ -1347,24 +1354,15 @@ func _terminar_sala_en_directorio() -> void:
 		solicitud.queue_free()
 		_registrar_error_directorio("No se pudo notificar el cierre de sala al directorio.")
 
-func _al_finalizar_mision() -> void:
+func _al_finalizar_mision(_victoria: bool, _motivo: String) -> void:
 	if multiplayer.is_server():
 		_publicar_marcador_final()
 
 func _conectar_fin_mision() -> void:
 	if not multiplayer.is_server():
 		return
-	var escena := get_tree().current_scene
-	if escena == null:
-		return
-	var gestor := escena.get_node_or_null("FireManager")
-	if gestor == null:
-		return
-	for nombre_senal in ["incendio_controlado", "incendio_descontrolado"]:
-		if gestor.has_signal(nombre_senal):
-			var callable := Callable(self, "_al_finalizar_mision")
-			if not gestor.is_connected(nombre_senal, callable):
-				gestor.connect(nombre_senal, callable)
+	if not MissionResults.mision_finalizada.is_connected(_al_finalizar_mision):
+		MissionResults.mision_finalizada.connect(_al_finalizar_mision)
 
 func _contar_jugadores_conectados() -> int:
 	return jugadores.size()
@@ -1423,8 +1421,21 @@ func _cargar_escenario_local(escenario_recibido: String) -> void:
 	if escenario.is_empty():
 		push_error("NetworkManager rechazó un identificador de escenario desconocido.")
 		return
+	var opciones_lanzamiento := get_node_or_null("/root/MissionLaunchOptions")
+	if (
+		not is_instance_valid(opciones_lanzamiento)
+		or not opciones_lanzamiento.has_method("prepare_launch")
+	):
+		push_error("NetworkManager no encuentra MissionLaunchOptions para configurar la misión.")
+		return
+	opciones_lanzamiento.call(
+		"prepare_launch",
+		str(configuracion_sala.get("dificultad", "media")),
+		str(configuracion_sala.get("pronostico", "standard"))
+	)
 	var error_cambio := get_tree().change_scene_to_file(str(ESCENAS[escenario]))
 	if error_cambio != OK:
+		opciones_lanzamiento.call("cancel")
 		conexion_fallida.emit("No se pudo cargar el escenario solicitado (error %d)." % error_cambio)
 
 func _al_cambiar_escena() -> void:

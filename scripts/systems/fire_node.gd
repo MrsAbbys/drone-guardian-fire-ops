@@ -1,6 +1,7 @@
 extends Node3D
 
 signal fuego_apagado(fuego: Node3D)
+signal intensidad_fuego_cambiada(fuego: Node3D, intensidad: float, reduccion: float)
 
 const PALETA := preload("res://scripts/world/paleta.gd")
 const INTERVALO_LOD_HUMO: float = 0.25
@@ -234,13 +235,22 @@ func configurar_max_particulas_humo(cantidad: int) -> void:
 func apply_water_damage(amount: float) -> bool:
 	if not objetivo_extinguible or extinguishing or amount <= 0.0:
 		return false
+	var intensidad_anterior: float = intensidad_fuego
 	var reduccion_intensidad: float = minf(amount, intensidad_fuego)
 	set_intensidad((intensidad_fuego - reduccion_intensidad) / 100.0)
+	intensidad_fuego_cambiada.emit(
+		self,
+		intensidad_fuego,
+		maxf(intensidad_anterior - intensidad_fuego, 0.0)
+	)
 	_emitir_vapor_enfriamiento(reduccion_intensidad)
 	if intensidad_fuego <= 0.0:
 		extinguish()
 		return true
 	return false
+
+func recibir_agua(cantidad: float) -> bool:
+	return apply_water_damage(cantidad)
 
 func apagar(delta: float) -> bool:
 	return apply_water_damage(maxf(delta, 0.0) * TASA_EXTINCION_AGUA)

@@ -1,0 +1,210 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/hangar_drones.gd" id="1_hangar"]
+[ext_resource type="Theme" path="res://assets/ui/menu_theme.tres" id="2_theme"]
+
+[node name="HangarDrones" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_hangar")
+
+[node name="Layout" type="VBoxContainer" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 22.0
+offset_top = 18.0
+offset_right = -22.0
+offset_bottom = -18.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 12
+
+[node name="Encabezado" type="HBoxContainer" parent="Layout"]
+custom_minimum_size = Vector2(0, 58)
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Titulo" type="Label" parent="Layout/Encabezado"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.48, 0.14, 1)
+theme_override_font_sizes/font_size = 30
+text = "HANGAR // FLOTA 360°"
+vertical_alignment = 1
+
+[node name="Separador" type="Control" parent="Layout/Encabezado"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Puntos" type="Label" parent="Layout/Encabezado"]
+custom_minimum_size = Vector2(240, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.31, 0.88, 0.92, 1)
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 2
+vertical_alignment = 1
+text = "Puntos de piloto: 0"
+
+[node name="Volver" type="Button" parent="Layout/Encabezado"]
+custom_minimum_size = Vector2(190, 44)
+layout_mode = 2
+text = "VOLVER AL MENÚ"
+
+[node name="Contenido" type="HBoxContainer" parent="Layout"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 14
+
+[node name="VisorPanel" type="PanelContainer" parent="Layout/Contenido"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme = ExtResource("2_theme")
+
+[node name="MargenVisor" type="MarginContainer" parent="Layout/Contenido/VisorPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 10
+
+[node name="ColumnaVisor" type="VBoxContainer" parent="Layout/Contenido/VisorPanel/MargenVisor"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ViewportContainer" type="SubViewportContainer" parent="Layout/Contenido/VisorPanel/MargenVisor/ColumnaVisor"]
+custom_minimum_size = Vector2(560, 480)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+stretch = true
+
+[node name="SubViewport" type="SubViewport" parent="Layout/Contenido/VisorPanel/MargenVisor/ColumnaVisor/ViewportContainer"]
+size = Vector2i(960, 720)
+render_target_update_mode = 4
+
+[node name="HangarWorld" type="Node3D" parent="Layout/Contenido/VisorPanel/MargenVisor/ColumnaVisor/ViewportContainer/SubViewport"]
+
+[node name="AyudaVisor" type="Label" parent="Layout/Contenido/VisorPanel/MargenVisor/ColumnaVisor"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.8, 0.84, 1)
+theme_override_font_sizes/font_size = 14
+text = "Arrastra para orbitar · rueda para acercar o alejar"
+horizontal_alignment = 1
+
+[node name="FichaPanel" type="PanelContainer" parent="Layout/Contenido"]
+custom_minimum_size = Vector2(380, 0)
+layout_mode = 2
+size_flags_vertical = 3
+theme = ExtResource("2_theme")
+
+[node name="MargenFicha" type="MarginContainer" parent="Layout/Contenido/FichaPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 14
+
+[node name="ColumnaFicha" type="VBoxContainer" parent="Layout/Contenido/FichaPanel/MargenFicha"]
+layout_mode = 2
+theme_override_constants/separation = 9
+
+[node name="Nombre" type="Label" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+custom_minimum_size = Vector2(0, 54)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.48, 0.14, 1)
+theme_override_font_sizes/font_size = 24
+text = "DJI Agras T40-F"
+autowrap_mode = 3
+vertical_alignment = 1
+
+[node name="Indice" type="Label" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.52, 0.73, 0.77, 1)
+horizontal_alignment = 1
+text = "1 / 4"
+
+[node name="Navegacion" type="HBoxContainer" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Anterior" type="Button" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha/Navegacion"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "◀ ANTERIOR"
+
+[node name="Siguiente" type="Button" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha/Navegacion"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "SIGUIENTE ▶"
+
+[node name="Tanque" type="Label" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "TANQUE · 50 L"
+
+[node name="BarraTanque" type="ProgressBar" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+show_percentage = false
+max_value = 300.0
+
+[node name="Velocidad" type="Label" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "VELOCIDAD · 36 km/h"
+
+[node name="BarraVelocidad" type="ProgressBar" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+show_percentage = false
+max_value = 65.0
+
+[node name="Manguera" type="Label" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "MANGUERA · 12 m"
+
+[node name="BarraManguera" type="ProgressBar" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+show_percentage = false
+max_value = 60.0
+
+[node name="Descripcion" type="Label" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+custom_minimum_size = Vector2(0, 86)
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.76, 0.82, 0.84, 1)
+text = "Descripción técnica del dron."
+autowrap_mode = 3
+vertical_alignment = 1
+
+[node name="DesplegarManguera" type="Button" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+toggle_mode = true
+text = "DESPLEGAR MANGUERA COMPLETA (12 m)"
+
+[node name="EstadoDesbloqueo" type="Label" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.87, 0.67, 0.35, 1)
+theme_override_font_sizes/font_size = 14
+text = "Desbloqueo"
+autowrap_mode = 3
+vertical_alignment = 1
+
+[node name="Equipar" type="Button" parent="Layout/Contenido/FichaPanel/MargenFicha/ColumnaFicha"]
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+theme_type_variation = &"PrimaryButton"
+text = "EQUIPAR DRON"

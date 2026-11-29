@@ -1,6 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/resultados.gd" id="1_resultados"]
+[ext_resource type="Script" path="res://scripts/ui/mission_star_rating.gd" id="2_estrellas"]
 
 [node name="Resultados" type="Control"]
 layout_mode = 3
@@ -27,16 +28,16 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -290.0
-offset_top = -260.0
-offset_right = 290.0
-offset_bottom = 260.0
+offset_left = -330.0
+offset_top = -310.0
+offset_right = 330.0
+offset_bottom = 310.0
 grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Contenido" type="VBoxContainer" parent="Panel"]
 layout_mode = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 5
 alignment = 1
 
 [node name="Estado" type="Label" parent="Panel/Contenido"]
@@ -44,13 +45,13 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 30
 text = "RESULTADOS"
 horizontal_alignment = 1
+theme_override_colors/font_outline_color = Color(0.02, 0.08, 0.12, 1)
+theme_override_constants/outline_size = 6
 
-[node name="Estrellas" type="Label" parent="Panel/Contenido"]
+[node name="Estrellas" type="Control" parent="Panel/Contenido"]
+custom_minimum_size = Vector2(220, 58)
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.77, 0.19, 1)
-theme_override_font_sizes/font_size = 38
-text = "★★★"
-horizontal_alignment = 1
+script = ExtResource("2_estrellas")
 
 [node name="Tiempo" type="Label" parent="Panel/Contenido"]
 layout_mode = 2
@@ -60,6 +61,31 @@ horizontal_alignment = 1
 [node name="Superficie" type="Label" parent="Panel/Contenido"]
 layout_mode = 2
 text = "Superficie salvada: 0%"
+horizontal_alignment = 1
+
+[node name="BosqueConservado" type="Label" parent="Panel/Contenido"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+text = "Bosque conservado: 0 / 0 celdas"
+horizontal_alignment = 1
+
+[node name="NotaBosque" type="Label" parent="Panel/Contenido"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.65, 0.76, 0.81, 1)
+theme_override_font_sizes/font_size = 12
+text = "Cada celda representa 2 × 2 m (4 m²); no es un conteo de árboles individuales."
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="CeldasApagadas" type="Label" parent="Panel/Contenido"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Extinciones confirmadas con agua (equipo): 0 celdas"
+horizontal_alignment = 1
+
+[node name="IntegridadDron" type="Label" parent="Panel/Contenido"]
+layout_mode = 2
+text = "Integridad del dron: 100%"
 horizontal_alignment = 1
 
 [node name="Objetivos" type="Label" parent="Panel/Contenido"]
@@ -72,8 +98,20 @@ layout_mode = 2
 text = "Agua desperdiciada: 0 s"
 horizontal_alignment = 1
 
+[node name="VeredictoHartman" type="Label" parent="Panel/Contenido"]
+layout_mode = 2
+text = "Veredicto del Sgto. Hartman"
+horizontal_alignment = 1
+autowrap_mode = 3
+
 [node name="Record" type="Label" parent="Panel/Contenido"]
 layout_mode = 2
+horizontal_alignment = 1
+
+[node name="Puntos" type="Label" parent="Panel/Contenido"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.31, 0.88, 0.92, 1)
+theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
 
 [node name="Botones" type="HBoxContainer" parent="Panel/Contenido"]

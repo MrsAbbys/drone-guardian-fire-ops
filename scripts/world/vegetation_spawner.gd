@@ -25,15 +25,16 @@ const RUTA_SENDEROS := [
 ]
 
 @export_group("Bosque")
-@export_range(4, 40, 1) var separacion_arboles: int = 16
-@export_range(0.0, 1.0, 0.01) var densidad_bosque: float = 0.68
+@export_range(4, 40, 1) var separacion_arboles: int = 12
+@export_range(0.0, 1.0, 0.01) var densidad_bosque: float = 0.88
 @export_range(1, 60, 1) var cantidad_arboles_en_llamas: int = 30
 @export var semilla_mapa: int = 12345
 @export_enum("Baja:0", "Media:1", "Alta:2") var calidad_vegetacion: int = 1
 @export var configuracion_grilla_incendio: Resource = CONFIGURACION_GRILLA
+@export_range(1.0, 4.0, 0.1) var escala_humo_incendio: float = 1.0
 @export_group("Muestreo Poisson-disk")
-@export_range(6.0, 24.0, 0.5) var distancia_poisson_minima: float = 8.0
-@export_range(12.0, 48.0, 0.5) var distancia_poisson_maxima: float = 24.0
+@export_range(6.0, 24.0, 0.5) var distancia_poisson_minima: float = 6.0
+@export_range(12.0, 48.0, 0.5) var distancia_poisson_maxima: float = 18.0
 @export_range(8, 48, 1) var intentos_poisson_por_punto: int = 24
 @export_group("Ecología Serranía")
 @export_range(60.0, 220.0, 1.0) var altura_maxima_ecologica: float = 140.0
@@ -41,7 +42,7 @@ const RUTA_SENDEROS := [
 @export_range(0.1, 1.0, 0.01) var altura_limite_mixto: float = 0.68
 @export_range(15.0, 100.0, 1.0) var radio_muestreo_quebrada: float = 42.0
 @export_range(0.0, 3.0, 0.05) var influencia_relieve: float = 1.7
-@export_range(0.0, 1.0, 0.01) var intensidad_rodales: float = 0.82
+@export_range(0.0, 1.0, 0.01) var intensidad_rodales: float = 0.9
 @export_range(0.0005, 0.02, 0.0001) var frecuencia_rodales: float = 0.0025
 @export_range(0.0, 0.8, 0.01) var aumento_densidad_cerca_agua: float = 0.35
 @export_range(20.0, 160.0, 1.0) var radio_influencia_agua: float = 110.0
@@ -64,8 +65,11 @@ const LIMITE_BOSQUE_MIN_X: float = -540.0
 const LIMITE_BOSQUE_MAX_X: float = 520.0
 const LIMITE_BOSQUE_MIN_Z: float = -540.0
 const LIMITE_BOSQUE_MAX_Z: float = 540.0
+const PUEBLO_FONDO_CENTER: Vector2 = Vector2(-610.0, 300.0)
 
 var rng := RandomNumberGenerator.new()
+var detalle_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var pastizal_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var forest_noise := FastNoiseLite.new()
 var foliage_shader: Shader
 var hud: Node
@@ -83,17 +87,22 @@ var mushroom_cap_transforms: Array[Transform3D] = []
 var orange_mushroom_cap_transforms: Array[Transform3D] = []
 var crystal_transforms: Array[Transform3D] = []
 var small_rock_transforms: Array[Transform3D] = []
+var shrub_transforms: Array[Transform3D] = []
 var tree_positions: Array[Vector2] = []
 var arboles_en_llamas: Array[Node3D] = []
 var _multimeshes_vegetacion: Array[MultiMeshInstance3D] = []
 var _materiales_vegetacion: Array[ShaderMaterial] = []
 
 func _ready() -> void:
+	if not _preparar_configuracion_lanzamiento():
+		return
 	GraphicsSettings.calidad_cambiada.connect(_aplicar_perfil_calidad)
 	FireGridServer.viento_cambiado.connect(_al_cambiar_viento)
 	_aplicar_perfil_calidad(GraphicsSettings.calidad_actual)
 	FirePool.precalentar()
 	rng.seed = semilla_mapa
+	detalle_rng.seed = semilla_mapa ^ 22991
+	pastizal_rng.seed = semilla_mapa ^ 61357
 	forest_noise.seed = semilla_mapa
 	forest_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
 	forest_noise.frequency = frecuencia_rodales
@@ -101,11 +110,33 @@ func _ready() -> void:
 	hud = get_tree().root.find_child("TacticalHUD", true, false)
 	terrain_generator = get_tree().root.find_child("MountainTerrain", true, false)
 	_generar_bosque_y_detalles()
+	_generar_cobertura_suelo()
 	_crear_multimeshes()
 	_generar_arboles_en_llamas()
 	_crear_escenografia()
 	_iniciar_simulacion_grilla()
-	_imprimir_resumen_multimeshes()
+
+func _preparar_configuracion_lanzamiento() -> bool:
+	var opciones_lanzamiento: Node = get_node_or_null("/root/MissionLaunchOptions")
+	if (
+		not is_instance_valid(opciones_lanzamiento)
+		or not opciones_lanzamiento.has_method("apply_to_configuration")
+		or not is_instance_valid(configuracion_grilla_incendio)
+	):
+		push_error("VegetationSpawner no puede preparar la configuración de misión.")
+		return false
+	var configuracion_efectiva: Variant = opciones_lanzamiento.call(
+		"apply_to_configuration",
+		configuracion_grilla_incendio
+	)
+	if (
+		not is_instance_valid(configuracion_efectiva)
+		or not configuracion_efectiva is ConfiguracionGrillaIncendio
+	):
+		push_error("VegetationSpawner recibió una configuración de misión inválida.")
+		return false
+	configuracion_grilla_incendio = configuracion_efectiva as Resource
+	return true
 
 func _exit_tree() -> void:
 	if GraphicsSettings.calidad_cambiada.is_connected(_aplicar_perfil_calidad):
@@ -179,11 +210,93 @@ func _generar_bosque_y_detalles() -> void:
 			if not _zona_protegida(detalle):
 				_agregar_detalle_suelo(detalle.x, detalle.y)
 
+func _generar_cobertura_suelo() -> void:
+	var rng_cobertura: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng_cobertura.seed = semilla_mapa ^ 89431
+	var separacion: float = 32.0
+	var limite_min_x: float = LIMITE_BOSQUE_MIN_X
+	var limite_max_x: float = LIMITE_BOSQUE_MAX_X
+	var limite_min_z: float = LIMITE_BOSQUE_MIN_Z
+	var limite_max_z: float = LIMITE_BOSQUE_MAX_Z
+	if is_instance_valid(terrain_generator):
+		for propiedad: Dictionary in terrain_generator.get_property_list():
+			if str(propiedad.get("name", "")) != "terrain_size":
+				continue
+			var tamano_terreno: Variant = terrain_generator.get("terrain_size")
+			if tamano_terreno is Vector2:
+				limite_min_x = -tamano_terreno.x * 0.5 + 16.0
+				limite_max_x = tamano_terreno.x * 0.5 - 16.0
+				limite_min_z = -tamano_terreno.y * 0.5 + 16.0
+				limite_max_z = tamano_terreno.y * 0.5 - 16.0
+			break
+	var filas: int = ceili(
+		(limite_max_z - limite_min_z) / separacion
+	)
+	var columnas: int = ceili(
+		(limite_max_x - limite_min_x) / separacion
+	)
+	for fila: int in range(filas + 1):
+		var pz: float = limite_min_z + float(fila) * separacion
+		pz += rng_cobertura.randf_range(-5.0, 5.0)
+		for columna: int in range(columnas + 1):
+			var px: float = limite_min_x + float(columna) * separacion
+			px += rng_cobertura.randf_range(-5.0, 5.0)
+			var punto: Vector2 = Vector2(px, pz)
+			if _zona_protegida(punto):
+				continue
+			var altura_suelo: float = get_exact_ground_y(px, pz)
+			if _angulo_pendiente(px, pz) > 58.0:
+				continue
+			var intensidad: float = forest_noise.get_noise_2d(px, pz)
+			if intensidad < -0.72:
+				continue
+			var cantidad_briznas: int = rng_cobertura.randi_range(5, 9)
+			for _brizna: int in range(cantidad_briznas):
+				var gx: float = px + rng_cobertura.randf_range(-6.0, 6.0)
+				var gz: float = pz + rng_cobertura.randf_range(-6.0, 6.0)
+				if _zona_protegida(Vector2(gx, gz)):
+					continue
+				var altura_pasto: float = rng_cobertura.randf_range(0.85, 1.6)
+				var ancho_pasto: float = rng_cobertura.randf_range(0.08, 0.15)
+				var inclinacion: Vector3 = Vector3(
+					rng_cobertura.randf_range(-0.2, 0.2),
+					rng_cobertura.randf_range(0.0, TAU),
+					rng_cobertura.randf_range(-0.2, 0.2)
+				)
+				var transform_pasto: Transform3D = Transform3D(
+					Basis.from_euler(inclinacion).scaled(
+						Vector3(ancho_pasto, altura_pasto, ancho_pasto)
+					),
+					Vector3(
+						gx,
+						get_exact_ground_y(gx, gz) + altura_pasto * 0.5,
+						gz
+					)
+				)
+				match rng_cobertura.randi_range(0, 2):
+					0:
+						grass_transforms.append(transform_pasto)
+					1:
+						grass_light_transforms.append(transform_pasto)
+					_:
+						grass_dark_transforms.append(transform_pasto)
+			if rng_cobertura.randf() < 0.22:
+				var roca: Vector3 = Vector3(
+					rng_cobertura.randf_range(0.28, 0.72),
+					rng_cobertura.randf_range(0.24, 0.55),
+					rng_cobertura.randf_range(0.3, 0.8)
+				)
+				small_rock_transforms.append(_instance_transform(
+					Vector3(px, altura_suelo + roca.y * 0.58, pz),
+					roca,
+					rng_cobertura.randf_range(0.0, TAU)
+				))
+
 func _agregar_arbol_multimesh(px: float, pz: float, ground_y: float, ruido_rodal: float) -> void:
 	var escala_rodal := 1.0 + ruido_rodal * variacion_escala_arbol
 	var tree_scale := rng.randf_range(1.8, 2.8) * escala_rodal
 	var yaw := rng.randf_range(0.0, TAU)
-	var kind := _seleccionar_kind_por_altura(ground_y)
+	var kind := _seleccionar_kind_por_altura(ground_y, ruido_rodal)
 	var size_factor := 1.0 if kind == 0 or kind == 2 or kind == 3 else 0.82
 	var rise_x := (get_exact_ground_y(px + 1.0, pz) - get_exact_ground_y(px - 1.0, pz)) * 0.5
 	var rise_z := (get_exact_ground_y(px, pz + 1.0) - get_exact_ground_y(px, pz - 1.0)) * 0.5
@@ -225,18 +338,22 @@ func _agregar_arbol_multimesh(px: float, pz: float, ground_y: float, ruido_rodal
 
 func _agregar_detalle_suelo(px: float, pz: float) -> void:
 	var ground_y := get_exact_ground_y(px, pz)
-	if rng.randf() < 0.78:
-		for blade in range(rng.randi_range(5, 8)):
-			var gx := px + rng.randf_range(-2.2, 2.2)
-			var gz := pz + rng.randf_range(-2.2, 2.2)
-			var grass_height := rng.randf_range(0.45, 0.9)
-			var grass_width := rng.randf_range(0.07, 0.14)
-			var lean := Vector3(rng.randf_range(-0.2, 0.2), rng.randf_range(0.0, TAU), rng.randf_range(-0.2, 0.2))
-			var grass_transform := Transform3D(
+	if pastizal_rng.randf() < 0.9:
+		for _blade_index: int in range(pastizal_rng.randi_range(7, 11)):
+			var gx: float = px + pastizal_rng.randf_range(-2.2, 2.2)
+			var gz: float = pz + pastizal_rng.randf_range(-2.2, 2.2)
+			var grass_height: float = pastizal_rng.randf_range(0.9, 1.7)
+			var grass_width: float = pastizal_rng.randf_range(0.08, 0.16)
+			var lean: Vector3 = Vector3(
+				pastizal_rng.randf_range(-0.2, 0.2),
+				pastizal_rng.randf_range(0.0, TAU),
+				pastizal_rng.randf_range(-0.2, 0.2)
+			)
+			var grass_transform: Transform3D = Transform3D(
 				Basis.from_euler(lean).scaled(Vector3(grass_width, grass_height, grass_width)),
 				Vector3(gx, get_exact_ground_y(gx, gz) + grass_height * 0.5, gz)
 			)
-			match rng.randi_range(0, 2):
+			match pastizal_rng.randi_range(0, 2):
 				0:
 					grass_transforms.append(grass_transform)
 				1:
@@ -276,6 +393,18 @@ func _agregar_detalle_suelo(px: float, pz: float) -> void:
 			rock_scale,
 			rng.randf_range(0.0, TAU)
 		))
+	if detalle_rng.randf() < 0.24:
+		for _arbusto_index: int in range(detalle_rng.randi_range(3, 5)):
+			var arbusto_x: float = px + detalle_rng.randf_range(-3.2, 3.2)
+			var arbusto_z: float = pz + detalle_rng.randf_range(-3.2, 3.2)
+			if _zona_protegida(Vector2(arbusto_x, arbusto_z)):
+				continue
+			var escala_arbusto: float = detalle_rng.randf_range(0.55, 0.9)
+			shrub_transforms.append(_instance_transform(
+				Vector3(arbusto_x, get_exact_ground_y(arbusto_x, arbusto_z), arbusto_z),
+				Vector3.ONE * escala_arbusto,
+				detalle_rng.randf_range(0.0, TAU)
+			))
 
 func _crear_multimeshes() -> void:
 	var variant_rng := RandomNumberGenerator.new()
@@ -284,6 +413,7 @@ func _crear_multimeshes() -> void:
 	var autumn_meshes: Array[Mesh] = []
 	var pine_meshes: Array[Mesh] = []
 	var slender_pine_meshes: Array[Mesh] = []
+	var shrub_meshes: Array[Mesh] = []
 	var green_colors: Array[Color] = [
 		PALETA.COPA_VERDE,
 		PALETA.COPA_VERDE_CLARA,
@@ -315,11 +445,21 @@ func _crear_multimeshes() -> void:
 		slender_pine_meshes.append(FOREST_MESHES.crear_pino(
 			variant_rng.randi(), variant_rng.randf_range(3.2, 4.0), true, pine_colors[(variant + 1) % pine_colors.size()]
 		))
+	for variant in range(3):
+		var color_arbusto: Color = [
+			PALETA.COPA_VERDE_OSCURA,
+			PALETA.COPA_VERDE,
+			PALETA.COPA_VERDE_CLARA,
+		][variant]
+		shrub_meshes.append(FOREST_MESHES.crear_arbusto(
+			variant_rng.randi(), variant_rng.randf_range(1.0, 1.5), color_arbusto
+		))
 	var vertex_color_material := FOREST_MESHES.material_vertex_color()
 	_add_multimesh_variants("ArbolesFrondosos", green_meshes, vertex_color_material, green_tree_transforms, true)
 	_add_multimesh_variants("Pinos", pine_meshes, vertex_color_material, pine_tree_transforms, true)
 	_add_multimesh_variants("PinosEstilizados", slender_pine_meshes, vertex_color_material, slender_pine_transforms, true)
 	_add_multimesh_variants("ArbolesOtonales", autumn_meshes, vertex_color_material, autumn_tree_transforms, true)
+	_add_multimesh_variants("ArbustosDeSotobosque", shrub_meshes, vertex_color_material, shrub_transforms, true)
 	var grass_mesh := FOREST_MESHES.crear_pasto()
 	_add_multimesh("Pasto", grass_mesh, _material_vegetacion(PALETA.PASTO), grass_transforms, true)
 	_add_multimesh("PastoClaro", grass_mesh, _material_vegetacion(PALETA.PASTO_CLARO), grass_light_transforms, true)
@@ -365,6 +505,7 @@ func _generar_arboles_en_llamas() -> void:
 		tree.name = "ArbolSecoEnLlamas_%02d" % (index + 1)
 		tree.set_script(BURNING_TREE_SCRIPT)
 		tree.call("configurar", hud, rng.randi_range(0, 3), rng.randi())
+		tree.call("configurar_escala_humo_visual", escala_humo_incendio)
 		tree.position = Vector3(point.x, get_exact_ground_y(point.x, point.y), point.y)
 		tree.rotation.y = rng.randf_range(0.0, TAU)
 		tree.scale = Vector3.ONE * rng.randf_range(1.25, 1.75)
@@ -382,7 +523,6 @@ func _iniciar_simulacion_grilla() -> void:
 	FireGridServer.configurar_escenario(
 		self,
 		configuracion_grilla_incendio,
-		tree_positions,
 		arboles_en_llamas,
 		semilla_mapa
 	)
@@ -395,6 +535,8 @@ func _crear_escenografia() -> void:
 	_crear_farol_y_letrero(Vector3(252.0, get_exact_ground_y(252.0, -218.0), -218.0))
 	_crear_troncos_y_tocones()
 	_crear_grandes_rocas()
+	_crear_rocas_ladera()
+	_crear_decoracion_rio()
 	_crear_camino(Vector2(230.0, -235.0), Vector2(320.0, -80.0))
 	_crear_sendero_tierra([
 		Vector2(230.0, -235.0),
@@ -404,6 +546,59 @@ func _crear_escenografia() -> void:
 		Vector2(20.0, 65.0),
 		HELIPAD_CENTER,
 	])
+	_crear_poblado_distante()
+
+func _crear_poblado_distante() -> void:
+	var poblado: Node3D = Node3D.new()
+	poblado.name = "PobladoDistante"
+	add_child(poblado)
+	var rng_poblado: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng_poblado.seed = semilla_mapa ^ 37841
+	var material_muros: StandardMaterial3D = _material(Color(0.38, 0.34, 0.27, 1.0))
+	var material_techos: StandardMaterial3D = _material(Color(0.28, 0.20, 0.14, 1.0))
+	var material_ventanas: StandardMaterial3D = _material(Color(1.0, 0.72, 0.35, 1.0), 0.1)
+	material_ventanas.emission_enabled = true
+	material_ventanas.emission = Color(1.0, 0.55, 0.18, 1.0)
+	material_ventanas.emission_energy_multiplier = 1.6
+	for indice: int in range(12):
+		var columna: int = indice % 4
+		var fila: int = floori(float(indice) / 4.0)
+		var planta: Vector2 = PUEBLO_FONDO_CENTER + Vector2(
+			(float(columna) - 1.5) * 18.0 + rng_poblado.randf_range(-4.0, 4.0),
+			(float(fila) - 1.0) * 19.0 + rng_poblado.randf_range(-4.0, 4.0)
+		)
+		var ancho: float = rng_poblado.randf_range(7.0, 10.0)
+		var alto: float = rng_poblado.randf_range(3.2, 5.0)
+		var fondo: float = rng_poblado.randf_range(6.0, 8.0)
+		var altura_suelo: float = get_exact_ground_y(planta.x, planta.y)
+		var casa: MeshInstance3D = MeshInstance3D.new()
+		casa.name = "CasaFondo_%02d" % (indice + 1)
+		var cuerpo: BoxMesh = BoxMesh.new()
+		cuerpo.size = Vector3(ancho, alto, fondo)
+		casa.mesh = cuerpo
+		casa.material_override = material_muros
+		casa.position = Vector3(planta.x, altura_suelo + alto * 0.5, planta.y)
+		poblado.add_child(casa)
+		var techo: MeshInstance3D = MeshInstance3D.new()
+		techo.name = "TechoFondo_%02d" % (indice + 1)
+		var techo_mesh: BoxMesh = BoxMesh.new()
+		techo_mesh.size = Vector3(ancho + 1.0, 0.45, fondo + 1.0)
+		techo.mesh = techo_mesh
+		techo.material_override = material_techos
+		techo.position = Vector3(planta.x, altura_suelo + alto + 0.2, planta.y)
+		poblado.add_child(techo)
+		var ventana: MeshInstance3D = MeshInstance3D.new()
+		ventana.name = "VentanaFondo_%02d" % (indice + 1)
+		var ventana_mesh: BoxMesh = BoxMesh.new()
+		ventana_mesh.size = Vector3(1.0, 0.75, 0.12)
+		ventana.mesh = ventana_mesh
+		ventana.material_override = material_ventanas
+		ventana.position = Vector3(
+			planta.x,
+			altura_suelo + alto * 0.58,
+			planta.y - fondo * 0.51
+		)
+		poblado.add_child(ventana)
 
 func _crear_casa(at: Vector3) -> void:
 	var house := StaticBody3D.new()
@@ -580,6 +775,155 @@ func _crear_grandes_rocas() -> void:
 		collision.shape = shape
 		rock.add_child(collision)
 
+func _crear_rocas_ladera() -> void:
+	var roca_material: Material = FOREST_MESHES.material_vertex_color()
+	var roca_mallas: Array[Mesh] = []
+	var roca_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	roca_rng.seed = semilla_mapa ^ 38471
+	for variante: int in range(5):
+		roca_mallas.append(FOREST_MESHES.crear_roca(roca_rng.randi(), Vector3.ONE))
+	var transforms_roca: Array[Transform3D] = []
+	var intentos: int = 0
+	while transforms_roca.size() < 90 and intentos < 260:
+		intentos += 1
+		var centro_cresta: float = -360.0 if roca_rng.randf() < 0.5 else 245.0
+		var px: float = centro_cresta + roca_rng.randf_range(-100.0, 100.0)
+		var pz: float = roca_rng.randf_range(-510.0, 510.0)
+		var punto: Vector2 = Vector2(px, pz)
+		if _zona_protegida(punto):
+			continue
+		var altura_suelo: float = get_exact_ground_y(px, pz)
+		if altura_suelo < 55.0:
+			continue
+		var escala_roca: float = roca_rng.randf_range(1.3, 3.6)
+		var altura_roca: float = escala_roca * roca_rng.randf_range(0.55, 0.95)
+		var profundidad_roca: float = escala_roca * roca_rng.randf_range(0.7, 1.0)
+		transforms_roca.append(_instance_transform(
+			Vector3(px, altura_suelo + altura_roca * 0.58, pz),
+			Vector3(escala_roca, altura_roca, profundidad_roca),
+			roca_rng.randf_range(0.0, TAU)
+		))
+	_add_multimesh_variants(
+		"AfloramientosDeMontana",
+		roca_mallas,
+		roca_material,
+		transforms_roca
+	)
+
+func _crear_decoracion_rio() -> void:
+	if (
+		not is_instance_valid(terrain_generator)
+		or not terrain_generator.has_method("get_river_center_x")
+		or not terrain_generator.has_method("get_river_width")
+	):
+		return
+	var rng_rio: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng_rio.seed = semilla_mapa ^ 71893
+	var mallas_roca: Array[Mesh] = []
+	var mallas_arbusto: Array[Mesh] = []
+	for variante: int in range(4):
+		mallas_roca.append(FOREST_MESHES.crear_roca(
+			rng_rio.randi(),
+			Vector3.ONE
+		))
+		mallas_arbusto.append(FOREST_MESHES.crear_arbusto(
+			rng_rio.randi(),
+			rng_rio.randf_range(0.9, 1.35),
+			[
+				PALETA.COPA_VERDE_OSCURA,
+				PALETA.COPA_VERDE,
+				PALETA.COPA_VERDE_CLARA,
+				PALETA.PINO,
+			][variante]
+		))
+	var ancho_rio: float = float(terrain_generator.call("get_river_width"))
+	var rocas_ribera: Array[Transform3D] = []
+	var piedras_en_cauce: Array[Transform3D] = []
+	var arbustos_ribera: Array[Transform3D] = []
+	for indice: int in range(76):
+		var pz: float = -675.0 + float(indice) * 18.0
+		var centro_x: float = float(terrain_generator.call("get_river_center_x", pz))
+		for lado: int in [-1, 1]:
+			var distancia_ribera: float = ancho_rio * 0.5 + rng_rio.randf_range(1.5, 8.0)
+			var px: float = centro_x + float(lado) * distancia_ribera
+			var punto_ribera: Vector2 = Vector2(px, pz)
+			if not _zona_protegida(punto_ribera):
+				var altura_roca: float = rng_rio.randf_range(0.45, 1.15)
+				var escala_roca: Vector3 = Vector3(
+					rng_rio.randf_range(0.7, 1.8),
+					altura_roca,
+					rng_rio.randf_range(0.8, 1.9)
+				)
+				rocas_ribera.append(_instance_transform(
+					Vector3(
+						px,
+						get_exact_ground_y(px, pz) + altura_roca * 0.58,
+						pz
+					),
+					escala_roca,
+					rng_rio.randf_range(0.0, TAU)
+				))
+				if indice % 2 == 0:
+					var arbusto_x: float = px + float(lado) * rng_rio.randf_range(3.0, 8.0)
+					var arbusto_z: float = pz + rng_rio.randf_range(-4.5, 4.5)
+					var escala_arbusto: Vector3 = Vector3(
+						rng_rio.randf_range(0.75, 1.35),
+						rng_rio.randf_range(0.8, 1.15),
+						rng_rio.randf_range(0.75, 1.25)
+					)
+					arbustos_ribera.append(_instance_transform(
+						Vector3(
+							arbusto_x,
+							get_exact_ground_y(arbusto_x, arbusto_z),
+							arbusto_z
+						),
+						escala_arbusto,
+						rng_rio.randf_range(0.0, TAU)
+					))
+		if indice % 2 == 0:
+			for variacion: int in range(3):
+				var desvio_x: float = rng_rio.randf_range(
+					-ancho_rio * 0.2,
+					ancho_rio * 0.2
+				)
+				var desvio_z: float = rng_rio.randf_range(-6.0, 6.0)
+				var piedra_x: float = centro_x + desvio_x
+				var piedra_z: float = pz + desvio_z
+				var altura_piedra: float = rng_rio.randf_range(0.65, 1.35)
+				var escala_piedra: Vector3 = Vector3(
+					rng_rio.randf_range(0.65, 1.55),
+					altura_piedra,
+					rng_rio.randf_range(0.7, 1.65)
+				)
+				piedras_en_cauce.append(_instance_transform(
+					Vector3(
+						piedra_x,
+						get_exact_ground_y(piedra_x, piedra_z) + altura_piedra * 0.58,
+						piedra_z
+					),
+					escala_piedra,
+					rng_rio.randf_range(0.0, TAU)
+				))
+	_add_multimesh_variants(
+		"PiedrasParcialmenteSumergidas",
+		mallas_roca,
+		FOREST_MESHES.material_vertex_color(),
+		piedras_en_cauce
+	)
+	_add_multimesh_variants(
+		"RocasRiberenas",
+		mallas_roca,
+		FOREST_MESHES.material_vertex_color(),
+		rocas_ribera
+	)
+	_add_multimesh_variants(
+		"ArbustosRiberenos",
+		mallas_arbusto,
+		FOREST_MESHES.material_vertex_color(),
+		arbustos_ribera,
+		true
+	)
+
 func _crear_camino(start: Vector2, finish: Vector2) -> void:
 	var transforms: Array[Transform3D] = []
 	var stone_material := FOREST_MESHES.material_vertex_color()
@@ -657,6 +1001,7 @@ func _zona_protegida(point: Vector2) -> bool:
 		point.distance_to(REFILL_CENTER) < radio_claro_isla_agua
 		or point.distance_to(HELIPAD_CENTER) < radio_claro_helipad
 		or point.distance_to(FIRE_CENTER) < radio_claro_incendio
+		or point.distance_to(PUEBLO_FONDO_CENTER) < 70.0
 		or _en_ruta_dron(point)
 		or point.distance_to(Vector2(230.0, -235.0)) < radio_claro_vivienda
 		or point.distance_to(Vector2(244.0, -224.0)) < 10.0
@@ -778,7 +1123,7 @@ func _pendiente_apta(px: float, pz: float) -> bool:
 func _posicion_arbol_apta(px: float, pz: float) -> bool:
 	return _pendiente_apta(px, pz)
 
-func _seleccionar_kind_por_altura(ground_y: float) -> int:
+func _seleccionar_kind_por_altura(ground_y: float, ruido_rodal: float = 0.0) -> int:
 	var altura_normalizada := clampf(
 		ground_y / maxf(altura_maxima_ecologica, 1.0),
 		0.0,
@@ -786,6 +1131,8 @@ func _seleccionar_kind_por_altura(ground_y: float) -> int:
 	)
 	var limite_chaco := clampf(altura_limite_chaco, 0.0, 1.0)
 	var limite_mixto := clampf(maxf(altura_limite_mixto, limite_chaco), 0.1, 1.0)
+	if altura_normalizada >= limite_mixto and ruido_rodal > 0.18:
+		return 2 if rng.randf() < 0.65 else 4
 	var pesos: Array
 	if altura_normalizada < limite_chaco:
 		pesos = PESOS_CHACO
@@ -932,18 +1279,6 @@ func _add_multimesh_variants(node_name: String, meshes: Array[Mesh], material: M
 		for index in range(variant, transforms.size(), meshes.size()):
 			subset.append(transforms[index])
 		_add_multimesh("%s_Variante_%02d" % [node_name, variant + 1], meshes[variant], material, subset, es_vegetacion)
-
-func _imprimir_resumen_multimeshes() -> void:
-	var cantidad_multimeshes := 0
-	for hijo in get_children():
-		if hijo is MultiMeshInstance3D:
-			cantidad_multimeshes += 1
-	print("MultiMeshInstance3D creados: %d" % cantidad_multimeshes)
-	for hijo in get_children():
-		if hijo is MultiMeshInstance3D:
-			var instancia := hijo as MultiMeshInstance3D
-			var cantidad_instancias := instancia.multimesh.instance_count if instancia.multimesh else 0
-			print("  %s: %d instancias" % [instancia.name, cantidad_instancias])
 
 func _mesh_instance(node_name: String, mesh: Mesh, material: Material) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()

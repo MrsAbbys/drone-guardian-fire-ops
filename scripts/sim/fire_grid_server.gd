@@ -17,13 +17,11 @@ const SCRIPT_OBJETIVO_CRITICO: Script = preload("res://scripts/world/objetivo_cr
 const INTERVALO_SIMULACION: float = 0.3
 const CELDA_METROS: float = 2.0
 const INTERVALO_DEBUG_FRENTE: float = 10.0
+const FACTOR_CALENTAMIENTO_VISUAL_ARBOL: float = 2.0
 const MAX_CELDAS_FOCO_INICIAL: int = 30
-const RADIO_CONTAGIO_CHISPA: float = 7.0
-const PROBABILIDAD_CONTAGIO_CHISPA: float = 0.3
 const ESTADO_QUEMADO: int = 2
 const ESTADO_ARDIENDO: int = 1
 const TIPO_BOSQUE_SECO: int = 0
-const TIPO_PASTIZAL: int = 1
 const TIPO_VIVIENDA: int = 2
 const TIPO_SIN_COMBUSTIBLE: int = 3
 const TIPO_OBJETIVO_VIVIENDA: int = 0
@@ -54,6 +52,10 @@ var _retardo_propagacion_restante: float = 0.0
 var _centro_foco: Vector2 = Vector2.ZERO
 var _ultima_medicion_frente_ms: int = 0
 var _distancia_frente_anterior: float = 0.0
+var _radio_salto_chispas: float = 7.0
+var _radio_salto_chispas_base: float = 7.0
+var _probabilidad_salto_chispa: float = 0.3
+var _factor_deriva_dron: float = 0.0
 
 func _ready() -> void:
 	_temporizador = Timer.new()
@@ -71,7 +73,6 @@ func _ready() -> void:
 func configurar_escenario(
 	generador_vegetacion: Node,
 	configuracion: Resource,
-	posiciones_arboles: Array[Vector2],
 	arboles_iniciales: Array[Node3D],
 	semilla: int
 ) -> void:
@@ -115,6 +116,31 @@ func configurar_escenario(
 	grilla = SCRIPT_FIRE_GRID.new(origen_nuevo, tamano_nuevo, semilla)
 	grilla.call("configurar_terreno_sin_combustible")
 	grilla.set("velocidad_propagacion", configuracion_tipada.velocidad_propagacion)
+	grilla.set("agua_por_celda_extincion", configuracion_tipada.agua_por_celda_extincion)
+	grilla.set("duracion_etapa_calentamiento", configuracion_tipada.duracion_etapa_calentamiento)
+	grilla.set("duracion_enfriamiento_agua", configuracion_tipada.duracion_enfriamiento_agua)
+	grilla.set("factor_viento_fuego_maximo", configuracion_tipada.factor_viento_fuego_maximo)
+	_radio_salto_chispas = configuracion_tipada.radio_salto_chispas
+	_radio_salto_chispas_base = configuracion_tipada.radio_salto_chispas
+	_probabilidad_salto_chispa = clampf(
+		configuracion_tipada.probabilidad_salto_chispa,
+		0.01,
+		1.0
+	)
+	_factor_deriva_dron = configuracion_tipada.factor_deriva_dron
+	var duracion_visual_arbol: float = (
+		configuracion_tipada.duracion_etapa_calentamiento
+		* FACTOR_CALENTAMIENTO_VISUAL_ARBOL
+	)
+	if not _configurar_parametros_arboles(
+		arboles_iniciales,
+		duracion_visual_arbol,
+		configuracion_tipada.duracion_enfriamiento_agua,
+		configuracion_tipada.intervalo_chispas_min,
+		configuracion_tipada.intervalo_chispas_max
+	):
+		detener()
+		return
 	porcentaje_derrota = clampf(float(configuracion_efectiva.get("porcentaje_derrota")), 1.0, 100.0)
 	tipo_objetivo_derrota = int(configuracion_efectiva.get("tipo_objetivo_derrota"))
 	_bono_cero_perdidas = maxi(configuracion_tipada.bono_cero_perdidas, 0)
@@ -131,7 +157,7 @@ func configurar_escenario(
 		)
 	_rellenar_alturas(generador_vegetacion, origen_nuevo, tamano_nuevo)
 	_inicializar_combustible(
-		posiciones_arboles, origen_nuevo, tamano_nuevo, configuracion_efectiva
+		arboles_iniciales, origen_nuevo, tamano_nuevo, configuracion_efectiva
 	)
 	grilla.set("altura", _altura_temporal)
 	grilla.set("tipo_combustible", _tipos_temporales)
@@ -139,12 +165,12 @@ func configurar_escenario(
 	_registrar_objetivos_criticos(
 		configuracion_tipada.objetivos_criticos,
 		origen_nuevo,
-		tamano_nuevo,
-		float(configuracion_efectiva.get("combustible_bosque")),
-		float(configuracion_efectiva.get("combustible_vivienda"))
+		tamano_nuevo
 	)
 	grilla.call("reconstruir_contadores")
-	_encender_foco_inicial(arboles_iniciales, configuracion_efectiva)
+	if not _encender_foco_inicial(arboles_iniciales, configuracion_efectiva):
+		detener()
+		return
 	_actualizar_objetivos_criticos(0.0)
 	grilla.call("obtener_deltas")
 	_distancia_frente_anterior = _medir_distancia_frente()
@@ -172,6 +198,10 @@ func detener() -> void:
 	_bono_objetivos_otorgado = 0
 	_objetivos_finalizados = false
 	_retardo_propagacion_restante = 0.0
+	_radio_salto_chispas = 7.0
+	_radio_salto_chispas_base = 7.0
+	_probabilidad_salto_chispa = 0.3
+	_factor_deriva_dron = 0.0
 	tipo_objetivo_derrota = -1
 	_ultima_medicion_frente_ms = 0
 	_distancia_frente_anterior = 0.0
@@ -233,8 +263,8 @@ func propagar_chispa(posicion: Vector3, direccion_viento: Vector2) -> int:
 		"propagar_por_chispa",
 		Vector2(posicion.x, posicion.z),
 		direccion_viento,
-		RADIO_CONTAGIO_CHISPA,
-		PROBABILIDAD_CONTAGIO_CHISPA
+		_radio_salto_chispas,
+		_probabilidad_salto_chispa
 	))
 	if cantidad > 0:
 		_emitir_deltas_pendientes()
@@ -284,6 +314,11 @@ func obtener_estado_celdas() -> PackedByteArray:
 		return PackedByteArray()
 	return grilla.get("estado")
 
+func obtener_tipos_combustible_celdas() -> PackedByteArray:
+	if not activa or not is_instance_valid(grilla):
+		return PackedByteArray()
+	return grilla.get("tipo_combustible")
+
 func obtener_porcentaje_superficie_salvada() -> float:
 	if not activa or not is_instance_valid(grilla):
 		return 0.0
@@ -300,6 +335,40 @@ func obtener_porcentaje_superficie_salvada() -> float:
 	if total_combustible == 0:
 		return 0.0
 	return 100.0 * float(superficie_salvada) / float(total_combustible)
+
+func obtener_estadisticas_bosque() -> Dictionary:
+	if not activa or not is_instance_valid(grilla):
+		return {
+			"celdas_bosque_totales": 0,
+			"celdas_bosque_conservadas": 0,
+			"celdas_bosque_perdidas": 0,
+			"porcentaje_bosque_perdido": 0.0,
+		}
+	var estados: PackedByteArray = grilla.get("estado")
+	var tipos: PackedByteArray = grilla.get("tipo_combustible")
+	var celdas_bosque_totales: int = 0
+	var celdas_bosque_conservadas: int = 0
+	var celdas_bosque_perdidas: int = 0
+	var cantidad_celdas: int = mini(estados.size(), tipos.size())
+	for indice: int in range(cantidad_celdas):
+		if tipos[indice] != TIPO_BOSQUE_SECO:
+			continue
+		celdas_bosque_totales += 1
+		if estados[indice] == ESTADO_QUEMADO or estados[indice] == ESTADO_ARDIENDO:
+			celdas_bosque_perdidas += 1
+		else:
+			celdas_bosque_conservadas += 1
+	var porcentaje_bosque_perdido: float = (
+		100.0 * float(celdas_bosque_perdidas) / float(celdas_bosque_totales)
+		if celdas_bosque_totales > 0
+		else 0.0
+	)
+	return {
+		"celdas_bosque_totales": celdas_bosque_totales,
+		"celdas_bosque_conservadas": celdas_bosque_conservadas,
+		"celdas_bosque_perdidas": celdas_bosque_perdidas,
+		"porcentaje_bosque_perdido": porcentaje_bosque_perdido,
+	}
 
 func obtener_alturas() -> PackedFloat32Array:
 	if not activa:
@@ -319,6 +388,30 @@ func obtener_origen() -> Vector2:
 func obtener_viento() -> Vector2:
 	return _viento
 
+func aplicar_viento_meteorologico(direccion: Vector2, velocidad_kmh: float) -> void:
+	if (
+		not is_instance_valid(_sistema_viento)
+		or not _sistema_viento.has_method("aplicar_viento_meteorologico")
+	):
+		push_error("FireGridServer no puede aplicar el viento meteorológico.")
+		return
+	if direccion.length_squared() <= 0.0 or velocidad_kmh < 0.0:
+		push_error("FireGridServer recibió datos de viento meteorológico inválidos.")
+		return
+	var velocidad_metros_segundo: float = velocidad_kmh / 3.6
+	var aplicado: bool = bool(_sistema_viento.call(
+		"aplicar_viento_meteorologico",
+		direccion.normalized(),
+		velocidad_metros_segundo
+	))
+	if not aplicado:
+		return
+	_radio_salto_chispas = clampf(
+		_radio_salto_chispas_base * maxf(velocidad_kmh / 30.0, 0.25),
+		4.0,
+		36.0
+	)
+
 func obtener_direccion_viento() -> Vector2:
 	if not is_instance_valid(_sistema_viento):
 		return Vector2.RIGHT
@@ -328,6 +421,9 @@ func obtener_velocidad_viento() -> float:
 	if not is_instance_valid(_sistema_viento):
 		return 0.0
 	return float(_sistema_viento.get("velocidad"))
+
+func obtener_factor_deriva_dron() -> float:
+	return _factor_deriva_dron
 
 func obtener_datos_objetivo_critico(objetivo: Resource, estado_objetivo: String) -> Dictionary:
 	var vida_restante: float = float(objetivo.get("vida"))
@@ -446,6 +542,31 @@ func _aplicar_perfiles(configuracion: Resource) -> void:
 		if perfil is Resource:
 			grilla.call("configurar_perfil_combustible", tipo, perfil)
 
+func _configurar_parametros_arboles(
+	arboles: Array[Node3D],
+	duracion_calentamiento: float,
+	duracion_enfriamiento: float,
+	intervalo_chispas_min: float,
+	intervalo_chispas_max: float
+) -> bool:
+	if intervalo_chispas_min <= 0.0 or intervalo_chispas_max < intervalo_chispas_min:
+		push_error("FireGridServer recibió un intervalo de chispas inválido.")
+		return false
+	for arbol: Node3D in arboles:
+		if not is_instance_valid(arbol) or arbol.is_queued_for_deletion():
+			continue
+		if not arbol.has_method("configurar_parametros_incendio"):
+			push_error("Un árbol simulado no implementa configurar_parametros_incendio().")
+			return false
+		arbol.call(
+			"configurar_parametros_incendio",
+			duracion_calentamiento,
+			duracion_enfriamiento,
+			intervalo_chispas_min,
+			intervalo_chispas_max
+		)
+	return true
+
 func _rellenar_alturas(generador_vegetacion: Node, origen: Vector2, tamano: Vector2i) -> void:
 	_altura_temporal = grilla.get("altura")
 	for y in range(tamano.y):
@@ -456,35 +577,29 @@ func _rellenar_alturas(generador_vegetacion: Node, origen: Vector2, tamano: Vect
 			_altura_temporal[indice] = float(generador_vegetacion.call("get_exact_ground_y", mundo_x, mundo_z))
 
 func _inicializar_combustible(
-	posiciones_arboles: Array[Vector2],
+	arboles: Array[Node3D],
 	origen: Vector2,
 	tamano: Vector2i,
 	configuracion: Resource
 ) -> void:
 	_tipos_temporales = grilla.get("tipo_combustible")
 	_combustible_temporal = grilla.get("combustible")
-	var radio_nucleo := float(configuracion.get("radio_nucleo_arbol"))
-	var radio_combustible := float(configuracion.get("radio_combustible_arbol"))
-	var tipo_base := int(configuracion.get("tipo_combustible_base"))
-	var combustible_base := float(configuracion.get("combustible_base"))
-	if tipo_base < TIPO_BOSQUE_SECO or tipo_base > TIPO_SIN_COMBUSTIBLE:
-		push_error("La configuración de combustible base contiene un tipo inválido.")
-		return
-	_tipos_temporales.fill(tipo_base)
-	_combustible_temporal.fill(
-		0.0 if tipo_base == TIPO_SIN_COMBUSTIBLE else maxf(combustible_base, 0.0)
-	)
+	_tipos_temporales.fill(TIPO_SIN_COMBUSTIBLE)
+	_combustible_temporal.fill(0.0)
 	var combustible_bosque := float(configuracion.get("combustible_bosque"))
-	var combustible_pastizal := float(configuracion.get("combustible_pastizal"))
-	for posicion_arbol in posiciones_arboles:
+	for arbol: Node3D in arboles:
+		if (
+			not is_instance_valid(arbol)
+			or arbol.is_queued_for_deletion()
+			or not arbol.has_method("actualizar_estado_fuego")
+		):
+			continue
+		var posicion_arbol: Vector2 = Vector2(arbol.global_position.x, arbol.global_position.z)
 		_marcar_combustible_arbol(
 			posicion_arbol,
 			origen,
 			tamano,
-			radio_nucleo,
-			radio_combustible,
-			combustible_bosque,
-			combustible_pastizal
+			combustible_bosque
 		)
 	_marcar_lineas_sin_combustible(
 		configuracion.get("lineas_sin_combustible"),
@@ -502,22 +617,18 @@ func _inicializar_combustible(
 	_marcar_zonas_vivienda(
 		configuracion.get("zonas_vivienda"),
 		origen,
-		tamano,
-		float(configuracion.get("combustible_vivienda"))
+		tamano
 	)
 
 func _registrar_objetivos_criticos(
 	objetivos: Variant,
 	origen: Vector2,
-	tamano: Vector2i,
-	combustible_bosque: float,
-	combustible_vivienda: float
+	tamano: Vector2i
 ) -> void:
 	if not objetivos is Array:
 		push_error("La configuración de objetivos críticos debe ser un Array.")
 		return
 	var tipos_combustible: PackedByteArray = grilla.get("tipo_combustible")
-	var combustibles: PackedFloat32Array = grilla.get("combustible")
 	var celdas_criticas: PackedByteArray = grilla.get("critico")
 	var tipos_criticos: PackedByteArray = grilla.get("tipo_objetivo_critico")
 	for recurso: Variant in objetivos:
@@ -569,10 +680,6 @@ func _registrar_objetivos_criticos(
 				celdas_objetivo.append(indice)
 				if tipo == TIPO_OBJETIVO_VIVIENDA or tipo == TIPO_OBJETIVO_DEPOSITO:
 					tipos_combustible[indice] = TIPO_VIVIENDA
-					combustibles[indice] = maxf(combustibles[indice], combustible_vivienda)
-				elif tipos_combustible[indice] == TIPO_SIN_COMBUSTIBLE:
-					tipos_combustible[indice] = TIPO_BOSQUE_SECO
-					combustibles[indice] = maxf(combustibles[indice], combustible_bosque)
 		if celdas_objetivo.is_empty():
 			push_error("El objetivo crítico no cubre celdas de la grilla: %s." % nombre)
 			continue
@@ -584,7 +691,6 @@ func _registrar_objetivos_criticos(
 			"perdido": false,
 		})
 	grilla.set("tipo_combustible", tipos_combustible)
-	grilla.set("combustible", combustibles)
 	grilla.set("critico", celdas_criticas)
 	grilla.set("tipo_objetivo_critico", tipos_criticos)
 
@@ -661,8 +767,7 @@ func _marcar_zonas_circulares(
 func _marcar_zonas_vivienda(
 	zonas: Array[Vector3],
 	origen: Vector2,
-	tamano: Vector2i,
-	combustible: float
+	tamano: Vector2i
 ) -> void:
 	_indices_vivienda = PackedInt32Array()
 	var vistos: Dictionary = {}
@@ -682,8 +787,11 @@ func _marcar_zonas_vivienda(
 				if posicion.distance_to(centro) > radio:
 					continue
 				var indice: int = y * tamano.x + x
-				_tipos_temporales[indice] = TIPO_VIVIENDA
-				_combustible_temporal[indice] = maxf(combustible, 0.0)
+				if (
+					_tipos_temporales[indice] != TIPO_BOSQUE_SECO
+					or _combustible_temporal[indice] <= 0.0
+				):
+					continue
 				if not vistos.has(indice):
 					vistos[indice] = true
 					_indices_vivienda.append(indice)
@@ -699,64 +807,66 @@ func _marcar_combustible_arbol(
 	posicion: Vector2,
 	origen: Vector2,
 	tamano: Vector2i,
-	radio_nucleo: float,
-	radio_combustible: float,
-	combustible_bosque: float,
-	combustible_pastizal: float
+	combustible_bosque: float
 ) -> void:
-	var celda_central := Vector2i(
+	var celda: Vector2i = Vector2i(
 		floori((posicion.x - origen.x) / CELDA_METROS),
 		floori((posicion.y - origen.y) / CELDA_METROS)
 	)
-	var margen := ceili(radio_combustible / CELDA_METROS)
-	for y in range(maxi(0, celda_central.y - margen), mini(tamano.y, celda_central.y + margen + 1)):
-		for x in range(maxi(0, celda_central.x - margen), mini(tamano.x, celda_central.x + margen + 1)):
-			var centro_celda := origen + Vector2(
-				(float(x) + 0.5) * CELDA_METROS,
-				(float(y) + 0.5) * CELDA_METROS
-			)
-			var distancia := centro_celda.distance_to(posicion)
-			if distancia > radio_combustible:
-				continue
-			var indice: int = y * tamano.x + x
-			if distancia <= radio_nucleo:
-				_tipos_temporales[indice] = TIPO_BOSQUE_SECO
-				_combustible_temporal[indice] = maxf(_combustible_temporal[indice], combustible_bosque)
-			elif _tipos_temporales[indice] != TIPO_BOSQUE_SECO:
-				_tipos_temporales[indice] = TIPO_PASTIZAL
-				_combustible_temporal[indice] = maxf(_combustible_temporal[indice], combustible_pastizal)
+	if (
+		celda.x < 0
+		or celda.y < 0
+		or celda.x >= tamano.x
+		or celda.y >= tamano.y
+	):
+		return
+	var indice: int = celda.y * tamano.x + celda.x
+	_tipos_temporales[indice] = TIPO_BOSQUE_SECO
+	_combustible_temporal[indice] = maxf(
+		_combustible_temporal[indice],
+		maxf(combustible_bosque, 0.0)
+	)
 
-func _encender_foco_inicial(arboles_iniciales: Array[Node3D], configuracion: Resource) -> void:
+func _encender_foco_inicial(
+	arboles_iniciales: Array[Node3D],
+	configuracion: Resource
+) -> bool:
 	var centro_configurado: Variant = configuracion.get("centro_foco")
 	if not centro_configurado is Vector2:
 		push_error("La configuración de FireGrid tiene un centro de foco inválido.")
-		return
+		return false
 	var centro: Vector2 = centro_configurado
 	_centro_foco = centro
-	var radio := float(configuracion.get("radio_foco"))
-	var origen: Vector2 = grilla.get("origen")
+	var radio: float = float(configuracion.get("radio_foco"))
 	var tamano: Vector2i = grilla.get("tamano_celdas")
 	_indices_arboles_foco.clear()
 	var candidatas: Array[Dictionary] = []
 	var celdas_vistas: Dictionary = {}
-	var cantidad_inicial := clampi(
+	var cantidad_inicial: int = clampi(
 		maxi(int(configuracion.get("cantidad_celdas_foco_inicial")), 3),
 		3,
 		MAX_CELDAS_FOCO_INICIAL
 	)
-	for arbol in arboles_iniciales:
-		if not is_instance_valid(arbol):
-			continue
-		var posicion := Vector2(arbol.global_position.x, arbol.global_position.z)
-		if posicion.distance_to(centro) > radio:
-			continue
-		var celda: Vector2i = grilla.call("mundo_a_celda", posicion)
-		if (
-			celda.x >= 0
-			and celda.y >= 0
-			and celda.x < tamano.x
-			and celda.y < tamano.y
-		):
+	for pasada: int in range(2):
+		for arbol: Node3D in arboles_iniciales:
+			if (
+				not is_instance_valid(arbol)
+				or arbol.is_queued_for_deletion()
+				or not arbol.has_method("actualizar_estado_fuego")
+			):
+				continue
+			var posicion: Vector2 = Vector2(arbol.global_position.x, arbol.global_position.z)
+			var dentro_del_radio: bool = posicion.distance_to(centro) <= radio
+			if (pasada == 0 and not dentro_del_radio) or (pasada == 1 and dentro_del_radio):
+				continue
+			var celda: Vector2i = grilla.call("mundo_a_celda", posicion)
+			if (
+				celda.x < 0
+				or celda.y < 0
+				or celda.x >= tamano.x
+				or celda.y >= tamano.y
+			):
+				continue
 			var indice: int = celda.y * tamano.x + celda.x
 			if _combustible_temporal[indice] <= 0.0 or celdas_vistas.has(indice):
 				continue
@@ -766,46 +876,33 @@ func _encender_foco_inicial(arboles_iniciales: Array[Node3D], configuracion: Res
 				"indice": indice,
 				"distancia": posicion.distance_to(centro),
 			})
-	if candidatas.size() < cantidad_inicial:
-		var celda_centro: Vector2i = grilla.call("mundo_a_celda", centro)
-		for radio_busqueda in range(maxi(tamano.x, tamano.y)):
-			for y in range(maxi(0, celda_centro.y - radio_busqueda), mini(
-				tamano.y, celda_centro.y + radio_busqueda + 1
-			)):
-				for x in range(maxi(0, celda_centro.x - radio_busqueda), mini(
-					tamano.x, celda_centro.x + radio_busqueda + 1
-				)):
-					if maxi(absi(x - celda_centro.x), absi(y - celda_centro.y)) != radio_busqueda:
-						continue
-					var indice: int = y * tamano.x + x
-					if _combustible_temporal[indice] <= 0.0 or celdas_vistas.has(indice):
-						continue
-					var posicion := origen + Vector2(
-						(float(x) + 0.5) * CELDA_METROS,
-						(float(y) + 0.5) * CELDA_METROS
-					)
-					celdas_vistas[indice] = true
-					candidatas.append({
-						"celda": Vector2i(x, y),
-						"indice": indice,
-						"distancia": posicion.distance_to(centro),
-					})
-			if candidatas.size() >= cantidad_inicial:
-				break
+		if candidatas.size() >= cantidad_inicial:
+			break
 	candidatas.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return float(a["distancia"]) < float(b["distancia"])
 	)
 	if candidatas.size() < cantidad_inicial:
-		push_error("FireGridServer no encontró tres celdas combustibles para iniciar el fuego.")
-		return
+		push_error(
+			"FireGridServer necesita %d árboles reales para iniciar el fuego, encontró %d."
+			% [cantidad_inicial, candidatas.size()]
+		)
+		return false
 	var estados_grilla: PackedByteArray = grilla.get("estado")
-	for indice_candidata in range(mini(cantidad_inicial, candidatas.size())):
+	var cantidad_a_encender: int = mini(cantidad_inicial, candidatas.size())
+	for indice_candidata in range(cantidad_a_encender):
 		var candidata: Dictionary = candidatas[indice_candidata]
 		var celda: Vector2i = candidata["celda"]
 		var indice: int = candidata["indice"]
 		grilla.call("encender", celda)
 		if estados_grilla[indice] == ESTADO_ARDIENDO:
 			_indices_arboles_foco[indice] = true
+	if _indices_arboles_foco.size() != cantidad_a_encender:
+		push_error(
+			"FireGridServer no pudo encender los %d árboles iniciales."
+			% cantidad_a_encender
+		)
+		return false
+	return true
 
 func _avanzar_simulacion() -> void:
 	if not activa or not is_instance_valid(grilla):
@@ -903,7 +1000,7 @@ func _es_cliente_multijugador() -> bool:
 	return multiplayer.has_multiplayer_peer() and not multiplayer.is_server()
 
 func _comprobar_derrota() -> void:
-	if _mision_fallida:
+	if _mision_fallida or not activa or not is_instance_valid(grilla):
 		return
 	var porcentaje_quemado := (
 		float(grilla.call("porcentaje_celdas_quemadas_tipo", tipo_objetivo_derrota))

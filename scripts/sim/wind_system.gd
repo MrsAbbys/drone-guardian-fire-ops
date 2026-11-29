@@ -85,6 +85,30 @@ func detener() -> void:
 	_transicionando = false
 	_objetivo_elegido = false
 
+func aplicar_viento_meteorologico(
+	nueva_direccion: Vector2,
+	nueva_velocidad: float
+) -> bool:
+	if nueva_direccion.length_squared() <= 0.0 or nueva_velocidad < 0.0:
+		push_error("El viento meteorológico requiere dirección y velocidad válidas.")
+		return false
+	if not is_instance_valid(_temporizador):
+		push_error("WindSystem no puede aplicar el viento antes de inicializarse.")
+		return false
+	_temporizador.stop()
+	_modo = Modo.CONSTANTE
+	_direccion_base = nueva_direccion.normalized()
+	_velocidad_base = nueva_velocidad
+	_amplitud_direccion = 0.0
+	_amplitud_velocidad = 0.0
+	_transicionando = false
+	_objetivo_elegido = false
+	direccion = _direccion_base
+	velocidad = _velocidad_base
+	_configurado = true
+	viento_cambiado.emit(direccion, velocidad)
+	return true
+
 func avanzar(delta: float) -> void:
 	if not _configurado or _modo == Modo.CONSTANTE or delta <= 0.0:
 		return

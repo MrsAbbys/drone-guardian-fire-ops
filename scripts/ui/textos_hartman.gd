@@ -80,12 +80,15 @@ const FRASES: Dictionary = {
 		"¡Así se hace piloto, fuego controlado!"
 	],
 	"incendio_controlado": [
-		"¡Incendio controlado! Regrese al helipuerto.",
-		"¡Todos los focos están controlados! Vuelva al helipuerto."
+		"¡Incendio controlado, piloto! Regrese a la base para finalizar la operación"
 	],
 	"incendio_descontrolado": [
 		"¡El incendio se extendió demasiado! Misión fallida, piloto.",
 		"¡No pudimos contener el incendio! La misión ha terminado."
+	],
+	"incendio_en_expansion": [
+		"¡El fuego se extendió! La operación continúa; recargue y vuelva a los focos, piloto.",
+		"¡Hay más árboles ardiendo! Recargue agua y siga combatiendo el incendio."
 	],
 	"aterrizaje_exitoso": [
 		"¡Misión cumplida! Aeronave asegurada. Buen trabajo, piloto.",

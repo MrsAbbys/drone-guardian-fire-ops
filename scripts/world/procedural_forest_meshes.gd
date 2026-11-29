@@ -59,6 +59,29 @@ static func crear_arbol_hoja_ancha(semilla: int, altura: float, tono: Color) -> 
 	surface.generate_normals()
 	return surface.commit() as ArrayMesh
 
+static func crear_arbusto(semilla: int, altura: float, tono: Color) -> ArrayMesh:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = semilla
+	var surface: SurfaceTool = SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cantidad_masas: int = rng.randi_range(4, 6)
+	for indice: int in range(cantidad_masas):
+		var angulo: float = TAU * float(indice) / float(cantidad_masas)
+		var distancia: float = altura * rng.randf_range(0.08, 0.3)
+		var centro: Vector3 = Vector3(
+			cos(angulo) * distancia,
+			altura * rng.randf_range(0.22, 0.43),
+			sin(angulo) * distancia
+		)
+		var tamano: Vector3 = Vector3(
+			altura * rng.randf_range(0.28, 0.4),
+			altura * rng.randf_range(0.22, 0.34),
+			altura * rng.randf_range(0.28, 0.4)
+		)
+		_agregar_masa_facetada(surface, centro, tamano, rng, tono)
+	surface.generate_normals()
+	return surface.commit() as ArrayMesh
+
 static func crear_roca(semilla: int, tamano: Vector3) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = semilla

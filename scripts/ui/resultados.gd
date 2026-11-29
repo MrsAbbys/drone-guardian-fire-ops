@@ -3,14 +3,21 @@ extends Control
 const RUTA_REGISTROS: String = "user://records.cfg"
 
 @onready var etiqueta_estado: Label = $Panel/Contenido/Estado
-@onready var etiqueta_estrellas: Label = $Panel/Contenido/Estrellas
+@onready var etiqueta_estrellas: Control = $Panel/Contenido/Estrellas
 @onready var etiqueta_tiempo: Label = $Panel/Contenido/Tiempo
 @onready var etiqueta_superficie: Label = $Panel/Contenido/Superficie
+@onready var etiqueta_bosque_conservado: Label = $Panel/Contenido/BosqueConservado
+@onready var etiqueta_celdas_apagadas: Label = $Panel/Contenido/CeldasApagadas
+@onready var etiqueta_nota_bosque: Label = $Panel/Contenido/NotaBosque
+@onready var etiqueta_integridad_dron: Label = $Panel/Contenido/IntegridadDron
 @onready var etiqueta_objetivos: Label = $Panel/Contenido/Objetivos
 @onready var etiqueta_agua: Label = $Panel/Contenido/AguaDesperdiciada
+@onready var etiqueta_veredicto: Label = $Panel/Contenido/VeredictoHartman
 @onready var etiqueta_record: Label = $Panel/Contenido/Record
+@onready var etiqueta_puntos: Label = $Panel/Contenido/Puntos
 @onready var boton_reintentar: Button = $Panel/Contenido/Botones/Reintentar
 @onready var boton_menu: Button = $Panel/Contenido/Botones/Menu
+var _recompensa_aplicada: bool = false
 
 
 func _ready() -> void:
@@ -34,45 +41,129 @@ func _mostrar_resultado() -> void:
 	var objetivos_salvados := int(datos.get("objetivos_salvados", 0))
 	var objetivos_totales := int(datos.get("objetivos_totales", 0))
 	var victoria := bool(datos.get("victoria", false))
+	var motivo: String = str(datos.get("motivo", ""))
 	var segundos := maxf(float(datos.get("tiempo_segundos", 0.0)), 0.0)
 	var agua_desperdiciada := maxf(float(datos.get("wasted_water_time", 0.0)), 0.0)
-	var estrellas := _calcular_estrellas(
-		victoria, porcentaje, objetivos_salvados, objetivos_totales, agua_desperdiciada
+	var celdas_bosque_conservadas: int = int(datos.get("celdas_bosque_conservadas", 0))
+	var celdas_bosque_totales: int = int(datos.get("celdas_bosque_totales", 0))
+	var celdas_apagadas_por_equipo: int = int(
+		datos.get("celdas_apagadas_por_equipo", 0)
 	)
-	etiqueta_estado.text = tr("RESULT_COMPLETED") if victoria else tr("RESULT_FAILED")
-	etiqueta_estrellas.text = "★".repeat(estrellas) + "☆".repeat(3 - estrellas)
+	var bosque_perdido_pct: float = clampf(
+		float(datos.get("porcentaje_bosque_perdido", 100.0)),
+		0.0,
+		100.0
+	)
+	var integridad_dron_pct: float = clampf(
+		float(datos.get("integridad_dron_pct", 0.0)),
+		0.0,
+		100.0
+	)
+	var estrellas: float = _calcular_estrellas(datos)
+	var puntos_ganados: int = _calcular_puntos_ganados(datos, estrellas)
+	var puntos_totales: int = ProgresoPiloto.puntos_totales
+	if not _recompensa_aplicada:
+		puntos_totales = ProgresoPiloto.registrar_puntos(puntos_ganados)
+		_recompensa_aplicada = true
+	etiqueta_puntos.text = tr("RESULT_PILOT_POINTS") % [
+		puntos_ganados,
+		puntos_totales,
+	]
+	etiqueta_estado.text = (
+		tr("RESULT_TIME_EXPIRED")
+		if motivo == "tiempo_agotado"
+		else (tr("RESULT_COMPLETED") if victoria else tr("RESULT_FAILED"))
+	)
+	etiqueta_estado.add_theme_color_override(
+		"font_color",
+		Color("#74d7a1") if victoria else Color("#ff7b72")
+	)
+	if not etiqueta_estrellas.has_method("establecer_puntuacion"):
+		push_error("La escena de resultados requiere el control de estrellas medias.")
+		return
+	etiqueta_estrellas.call("establecer_puntuacion", estrellas)
 	etiqueta_tiempo.text = tr("RESULT_TIME") % _formatear_tiempo(segundos)
 	etiqueta_superficie.text = tr("RESULT_SAVED_SURFACE") % porcentaje
+	etiqueta_bosque_conservado.text = tr("RESULT_FOREST_CELLS_SAVED") % [
+		celdas_bosque_conservadas,
+		celdas_bosque_totales,
+		bosque_perdido_pct,
+	]
+	etiqueta_nota_bosque.text = tr("RESULT_FOREST_CELL_NOTE")
+	etiqueta_celdas_apagadas.text = (
+		tr("RESULT_WATER_EXTINGUISHED_CELLS") % celdas_apagadas_por_equipo
+	)
+	etiqueta_integridad_dron.text = tr("RESULT_DRONE_INTEGRITY") % integridad_dron_pct
 	etiqueta_objetivos.text = (
 		tr("RESULT_CRITICAL_OBJECTIVES") % [objetivos_salvados, objetivos_totales]
 	)
 	etiqueta_agua.text = tr("RESULT_WASTED_WATER") % agua_desperdiciada
+	etiqueta_veredicto.text = tr("RESULT_HARTMAN_VERDICT") % _veredicto_hartman(
+		estrellas,
+		victoria,
+		motivo
+	)
 	etiqueta_record.text = _guardar_y_leer_record(datos, estrellas)
 
 
-func _calcular_estrellas(
-	victoria: bool,
-	porcentaje: float,
-	objetivos_salvados: int,
-	objetivos_totales: int,
-	agua_desperdiciada: float
-) -> int:
-	if (
-		victoria
-		and porcentaje >= 90.0
-		and objetivos_salvados == objetivos_totales
-		and agua_desperdiciada <= 5.0
-	):
-		return 3
-	if (
-		porcentaje >= 65.0
-		and (objetivos_totales == 0 or objetivos_salvados * 2 >= objetivos_totales)
-	):
-		return 2
-	return 1
+func _calcular_puntos_ganados(datos: Dictionary, estrellas: float) -> int:
+	if str(datos.get("motivo", "")) == "tiempo_agotado":
+		return 0
+	var focos_apagados: int = maxi(int(datos.get("focos_apagados", 0)), 0)
+	return focos_apagados * 100 + int(roundf(estrellas * 250.0))
 
 
-func _guardar_y_leer_record(datos: Dictionary, estrellas: int) -> String:
+func _calcular_estrellas(datos: Dictionary) -> float:
+	var victoria: bool = bool(datos.get("victoria", false))
+	var aterrizo_en_base: bool = bool(datos.get("aterrizo_en_base", false))
+	var tiempo_segundos: float = maxf(float(datos.get("tiempo_segundos", INF)), 0.0)
+	var bosque_perdido_pct: float = clampf(
+		float(datos.get("porcentaje_bosque_perdido", 100.0)),
+		0.0,
+		100.0
+	)
+	var focos_extinguidos_pct: float = clampf(
+		float(datos.get("focos_extinguidos_pct", 0.0)),
+		0.0,
+		100.0
+	)
+	var integridad_dron_pct: float = clampf(
+		float(datos.get("integridad_dron_pct", 0.0)),
+		0.0,
+		100.0
+	)
+	var nota: float = 2.5
+	if not victoria or not aterrizo_en_base or bosque_perdido_pct > 60.0:
+		nota = 0.0
+	elif bosque_perdido_pct > 35.0:
+		nota = 1.0
+	elif tiempo_segundos > 660.0 or integridad_dron_pct < 100.0:
+		nota = 1.5
+	elif bosque_perdido_pct >= 10.0:
+		nota = 2.0
+	elif (
+		focos_extinguidos_pct >= 100.0
+		and bosque_perdido_pct < 10.0
+		and tiempo_segundos < 420.0
+		and integridad_dron_pct >= 100.0
+	):
+		nota = 3.0
+	return roundf(nota * 2.0) / 2.0
+
+
+func _veredicto_hartman(nota: float, victoria: bool, motivo: String) -> String:
+	if motivo == "tiempo_agotado":
+		return tr("RESULT_VERDICT_TIMEOUT")
+	if not victoria:
+		return tr("RESULT_VERDICT_FAILED")
+	if nota >= 3.0:
+		return tr("RESULT_VERDICT_PERFECT")
+	if nota >= 2.0:
+		return tr("RESULT_VERDICT_GOOD")
+	return tr("RESULT_VERDICT_LIMITED")
+
+
+func _guardar_y_leer_record(datos: Dictionary, estrellas: float) -> String:
 	var registros := ConfigFile.new()
 	var error_carga := registros.load(RUTA_REGISTROS)
 	if error_carga != OK and error_carga != ERR_FILE_NOT_FOUND:
@@ -98,16 +189,17 @@ func _guardar_y_leer_record(datos: Dictionary, estrellas: int) -> String:
 	return (
 		tr("RESULT_BEST_SCORE")
 		% [
-			int(anterior.get("estrellas", 0)),
+			_formatear_estrellas(float(anterior.get("estrellas", 0.0))),
 			float(anterior.get("superficie_salvada_pct", 0.0)),
 		]
 	)
 
 
 func _es_mejor_record(actual: Dictionary, anterior: Dictionary) -> bool:
-	var estrellas_anteriores := int(anterior.get("estrellas", 0))
-	if int(actual["estrellas"]) != estrellas_anteriores:
-		return int(actual["estrellas"]) > estrellas_anteriores
+	var estrellas_anteriores: float = float(anterior.get("estrellas", 0.0))
+	var estrellas_actuales: float = float(actual["estrellas"])
+	if not is_equal_approx(estrellas_actuales, estrellas_anteriores):
+		return estrellas_actuales > estrellas_anteriores
 	var superficie_anterior := float(anterior.get("superficie_salvada_pct", 0.0))
 	if not is_equal_approx(float(actual["superficie_salvada_pct"]), superficie_anterior):
 		return float(actual["superficie_salvada_pct"]) > superficie_anterior
@@ -118,3 +210,7 @@ func _es_mejor_record(actual: Dictionary, anterior: Dictionary) -> bool:
 func _formatear_tiempo(segundos: float) -> String:
 	var total := int(round(segundos))
 	return "%02d:%02d" % [floori(float(total) / 60.0), total % 60]
+
+
+func _formatear_estrellas(estrellas: float) -> String:
+	return "%.1f" % estrellas

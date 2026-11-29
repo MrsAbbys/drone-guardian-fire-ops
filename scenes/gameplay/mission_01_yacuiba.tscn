@@ -142,7 +142,6 @@ radius = 0.35
 
 [node name="Mission01Yacuiba" type="Node3D"]
 script = ExtResource("0_gameplay")
-fuego_central_position = Vector3(110, 0, -260)
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Env_ChacoReal")

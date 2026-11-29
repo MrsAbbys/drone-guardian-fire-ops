@@ -3,6 +3,20 @@ extends Node3D
 const PALETA := preload("res://scripts/world/paleta.gd")
 const DENSIDAD_NIEBLA_CLARA: float = 0.00045
 
+@export_group("Paleta del escenario")
+@export var clear_top_color: Color = Color("#397db8")
+@export var clear_horizon_color: Color = Color("#dceafa")
+@export var clear_ground_color: Color = PALETA.PASTO
+@export var clear_fog_color: Color = Color("#d8e8f4")
+@export var clear_sun_color: Color = Color("#ffedca")
+@export var color_sol_tras_incendio: Color = Color(1.0, 0.91, 0.74, 1.0)
+@export_range(0.0, 0.02, 0.0001) var densidad_niebla_clara: float = DENSIDAD_NIEBLA_CLARA
+@export_range(0.0, 1500.0, 10.0) var fog_depth_end_override: float = 0.0
+@export_range(0.1, 3.0, 0.01) var clear_ambient_energy: float = 0.58
+@export_range(0.1, 3.0, 0.01) var clear_sun_energy: float = 0.95
+@export_range(0.0, 2.0, 0.01) var intensidad_resplandor: float = 0.04
+@export_range(0.0, 2.0, 0.01) var fuerza_resplandor: float = 0.12
+
 @export_group("Zona del incendio")
 @export var centro_incendio: Vector3 = Vector3(55.0, 60.0, -120.0)
 @export_range(50.0, 300.0, 1.0) var radio_zona: float = 155.0
@@ -22,15 +36,10 @@ var ambient_tween: Tween
 var is_in_fire_zone: bool = false
 var cloud_roots: Array[Node3D] = []
 var cloud_directions: Array[float] = []
+var cloud_material: StandardMaterial3D
+var lluvia: GPUParticles3D
 var direccion_viento: Vector2 = Vector2.RIGHT
 var velocidad_viento: float = 0.0
-
-var clear_top_color: Color = PALETA.CIELO
-var clear_horizon_color: Color = PALETA.HORIZONTE
-var clear_ground_color: Color = PALETA.PASTO
-var clear_fog_color: Color = PALETA.HORIZONTE
-var clear_ambient_energy: float = 0.48
-var clear_sun_energy: float = 0.78
 
 func _ready() -> void:
 	world_environment = get_tree().root.find_child("WorldEnvironment", true, false) as WorldEnvironment
@@ -39,6 +48,7 @@ func _ready() -> void:
 		push_error("MapAtmosphere requiere un WorldEnvironment con Environment asignado.")
 		return
 	environment = world_environment.environment
+	add_to_group("map_atmosphere")
 	GraphicsSettings.calidad_cambiada.connect(_aplicar_perfil_calidad)
 	FireGridServer.viento_cambiado.connect(_al_cambiar_viento)
 	var viento_actual := FireGridServer.obtener_viento()
@@ -53,15 +63,19 @@ func _ready() -> void:
 		sky_material.sky_horizon_color = clear_horizon_color
 		sky_material.ground_horizon_color = clear_ground_color
 	if is_instance_valid(sun):
-		sun.light_color = PALETA.SOL
-		clear_sun_energy = 0.78
+		sun.light_color = clear_sun_color
 	_configure_clear_weather()
 	_aplicar_perfil_calidad(GraphicsSettings.calidad_actual)
 	_create_fire_zone()
 	if crear_nubes:
 		_create_clouds()
+	_create_rain_effect()
 
 func _process(delta: float) -> void:
+	if is_instance_valid(lluvia):
+		var camara: Camera3D = get_viewport().get_camera_3d()
+		if is_instance_valid(camara):
+			lluvia.global_position = camara.global_position + Vector3(0.0, 20.0, 0.0)
 	for index in range(cloud_roots.size() - 1, -1, -1):
 		var cloud := cloud_roots[index]
 		if not is_instance_valid(cloud) or cloud.is_queued_for_deletion():
@@ -93,6 +107,8 @@ func _exit_tree() -> void:
 	world_environment = null
 	environment = null
 	sky_material = null
+	cloud_material = null
+	lluvia = null
 	sun = null
 
 func _al_cambiar_viento(nueva_direccion: Vector2, nueva_velocidad: float) -> void:
@@ -100,23 +116,113 @@ func _al_cambiar_viento(nueva_direccion: Vector2, nueva_velocidad: float) -> voi
 		direccion_viento = nueva_direccion.normalized()
 	velocidad_viento = maxf(nueva_velocidad, 0.0)
 
+func aplicar_clima_real(codigo_clima: int) -> void:
+	var llueve: bool = (
+		(codigo_clima >= 51 and codigo_clima <= 67)
+		or (codigo_clima >= 80 and codigo_clima <= 82)
+		or codigo_clima >= 95
+	)
+	if is_instance_valid(lluvia):
+		lluvia.emitting = llueve
+	var fog_target: float = 0.00035
+	var ambient_target: float = 0.58
+	var sun_target: float = 0.95
+	match codigo_clima:
+		0, 1:
+			clear_top_color = Color("#397db8")
+			clear_horizon_color = Color("#dceafa")
+			clear_ground_color = Color("#9ab177")
+			clear_fog_color = Color("#d8e8f4")
+			clear_sun_color = Color("#ffedca")
+			fog_target = 0.00035
+			ambient_target = 0.58
+			sun_target = 0.95
+			if is_instance_valid(cloud_material):
+				cloud_material.albedo_color = Color("#edf3f7")
+		2, 3, 45, 48, 71, 73, 75, 77, 85, 86:
+			clear_top_color = Color("#6587a7")
+			clear_horizon_color = Color("#c2d0dc")
+			clear_ground_color = Color("#89967b")
+			clear_fog_color = Color("#bdcbd5")
+			clear_sun_color = Color("#e4e6e5")
+			fog_target = 0.00075
+			ambient_target = 0.48
+			sun_target = 0.68
+			if is_instance_valid(cloud_material):
+				cloud_material.albedo_color = Color("#bfc8cf")
+		_:
+			clear_top_color = Color("#536b82")
+			clear_horizon_color = Color("#a8b7c5")
+			clear_ground_color = Color("#767e6f")
+			clear_fog_color = Color("#aab8c4")
+			clear_sun_color = Color("#d5d9dc")
+			fog_target = 0.001
+			ambient_target = 0.40
+			sun_target = 0.52
+			if is_instance_valid(cloud_material):
+				cloud_material.albedo_color = Color("#9eabb5")
+	color_sol_tras_incendio = clear_sun_color
+	densidad_niebla_clara = fog_target
+	clear_ambient_energy = ambient_target
+	clear_sun_energy = sun_target
+	if not is_instance_valid(environment) or is_in_fire_zone:
+		return
+	if is_instance_valid(ambient_tween) and ambient_tween.is_running():
+		ambient_tween.kill()
+	ambient_tween = create_tween().set_parallel(true)
+	ambient_tween.tween_property(environment, "fog_density", fog_target, duracion_transicion)
+	ambient_tween.tween_property(
+		environment,
+		"fog_light_color",
+		clear_fog_color,
+		duracion_transicion
+	)
+	ambient_tween.tween_property(
+		environment,
+		"ambient_light_energy",
+		ambient_target,
+		duracion_transicion
+	)
+	if is_instance_valid(sky_material):
+		ambient_tween.tween_property(
+			sky_material,
+			"sky_top_color",
+			clear_top_color,
+			duracion_transicion
+		)
+		ambient_tween.tween_property(
+			sky_material,
+			"sky_horizon_color",
+			clear_horizon_color,
+			duracion_transicion
+		)
+		ambient_tween.tween_property(
+			sky_material,
+			"ground_horizon_color",
+			clear_ground_color,
+			duracion_transicion
+		)
+	if is_instance_valid(sun):
+		ambient_tween.tween_property(sun, "light_energy", sun_target, duracion_transicion)
+		ambient_tween.tween_property(sun, "light_color", clear_sun_color, duracion_transicion)
+
 func _configure_clear_weather() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.fog_enabled = true
 	environment.fog_light_color = clear_fog_color
-	environment.fog_density = DENSIDAD_NIEBLA_CLARA
+	environment.fog_density = densidad_niebla_clara
 	environment.ambient_light_energy = clear_ambient_energy
 	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	environment.tonemap_exposure = 0.85
 	environment.glow_enabled = true
-	environment.glow_intensity = 0.04
-	environment.glow_strength = 0.12
+	environment.glow_intensity = intensidad_resplandor
+	environment.glow_strength = fuerza_resplandor
 	if is_instance_valid(sky_material):
 		sky_material.sky_top_color = clear_top_color
 		sky_material.sky_horizon_color = clear_horizon_color
 		sky_material.ground_horizon_color = clear_ground_color
 	if is_instance_valid(sun):
-		sun.light_color = PALETA.SOL
+		sun.light_color = clear_sun_color
 		sun.shadow_enabled = true
 
 func _aplicar_perfil_calidad(calidad: int) -> void:
@@ -125,8 +231,16 @@ func _aplicar_perfil_calidad(calidad: int) -> void:
 		return
 	densidad_niebla_incendio = float(perfil["fog_density"])
 	if is_instance_valid(environment):
-		environment.fog_depth_end = float(perfil["fog_depth_end"])
-		environment.fog_density = densidad_niebla_incendio if is_in_fire_zone else DENSIDAD_NIEBLA_CLARA
+		var profundidad_niebla: float = float(perfil["fog_depth_end"])
+		if fog_depth_end_override > 0.0:
+			profundidad_niebla = maxf(
+				profundidad_niebla,
+				fog_depth_end_override
+			)
+		environment.fog_depth_end = profundidad_niebla
+		environment.fog_density = (
+			densidad_niebla_incendio if is_in_fire_zone else densidad_niebla_clara
+		)
 	if is_instance_valid(sun):
 		sun.shadow_enabled = bool(perfil["shadow_enabled"])
 		sun.directional_shadow_max_distance = float(perfil["directional_shadow_max_distance"])
@@ -172,7 +286,7 @@ func _set_fire_ambience(active: bool) -> void:
 	if is_instance_valid(ambient_tween) and ambient_tween.is_running():
 		ambient_tween.kill()
 	ambient_tween = create_tween().set_parallel(true)
-	var target_fog := densidad_niebla_incendio if active else DENSIDAD_NIEBLA_CLARA
+	var target_fog := densidad_niebla_incendio if active else densidad_niebla_clara
 	var target_fog_color := color_niebla_incendio if active else clear_fog_color
 	var target_ambient := 0.46 if active else clear_ambient_energy
 	ambient_tween.tween_property(environment, "fog_density", target_fog, duracion_transicion)
@@ -187,12 +301,20 @@ func _set_fire_ambience(active: bool) -> void:
 		ambient_tween.tween_property(sky_material, "ground_horizon_color", fire_ground, duracion_transicion)
 	if is_instance_valid(sun):
 		ambient_tween.tween_property(sun, "light_energy", 0.72 if active else clear_sun_energy, duracion_transicion)
-		ambient_tween.tween_property(sun, "light_color", Color(0.82, 0.62, 0.48, 1.0) if active else Color(1.0, 0.91, 0.74, 1.0), duracion_transicion)
+		var color_objetivo_sol: Color = (
+			Color(0.82, 0.62, 0.48, 1.0) if active else color_sol_tras_incendio
+		)
+		ambient_tween.tween_property(
+			sun,
+			"light_color",
+			color_objetivo_sol,
+			duracion_transicion
+		)
 
 func _create_clouds() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 34592
-	var cloud_material := StandardMaterial3D.new()
+	cloud_material = StandardMaterial3D.new()
 	cloud_material.albedo_color = Color("#e5e9e4")
 	cloud_material.roughness = 1.0
 	var cloud_mesh := SphereMesh.new()
@@ -222,3 +344,32 @@ func _create_clouds() -> void:
 			cloud.add_child(puff)
 		cloud_roots.append(cloud)
 		cloud_directions.append(rng.randf_range(0.65, 1.0))
+
+func _create_rain_effect() -> void:
+	lluvia = GPUParticles3D.new()
+	lluvia.name = "LluviaLigera"
+	lluvia.amount = 420
+	lluvia.amount_ratio = 0.28
+	lluvia.lifetime = 1.8
+	lluvia.preprocess = 1.8
+	lluvia.emitting = false
+	lluvia.visibility_aabb = AABB(Vector3(-48.0, -20.0, -48.0), Vector3(96.0, 60.0, 96.0))
+	var proceso: ParticleProcessMaterial = ParticleProcessMaterial.new()
+	proceso.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	proceso.emission_box_extents = Vector3(45.0, 0.1, 45.0)
+	proceso.direction = Vector3(0.0, -1.0, 0.0)
+	proceso.spread = 5.0
+	proceso.initial_velocity_min = 13.0
+	proceso.initial_velocity_max = 17.0
+	proceso.gravity = Vector3(0.0, -1.0, 0.0)
+	lluvia.process_material = proceso
+	var gota: QuadMesh = QuadMesh.new()
+	gota.size = Vector2(0.035, 0.65)
+	var material_gota: StandardMaterial3D = StandardMaterial3D.new()
+	material_gota.albedo_color = Color(0.67, 0.81, 0.93, 0.48)
+	material_gota.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material_gota.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material_gota.cull_mode = BaseMaterial3D.CULL_DISABLED
+	gota.material = material_gota
+	lluvia.draw_pass_1 = gota
+	add_child(lluvia)

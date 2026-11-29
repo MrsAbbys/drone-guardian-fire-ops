@@ -13,7 +13,7 @@ func _initialize() -> void:
 
 func _ejecutar_pruebas() -> void:
 	var exitosas := 0
-	var total := 10
+	var total := 11
 	if _probar_determinismo():
 		exitosas += 1
 	if _probar_viento():
@@ -33,6 +33,8 @@ func _ejecutar_pruebas() -> void:
 	if _probar_velocidad_propagacion():
 		exitosas += 1
 	if _probar_propagar_por_chispa():
+		exitosas += 1
+	if _probar_propagar_por_chispa_con_viento():
 		exitosas += 1
 	_benchmark()
 	print("FireGrid: %d/%d pruebas aprobadas." % [exitosas, total])
@@ -208,6 +210,35 @@ func _probar_propagar_por_chispa() -> bool:
 	_informar("chispa enciende solo al vecino más cercano", correcto)
 	return correcto
 
+func _probar_propagar_por_chispa_con_viento() -> bool:
+	var grilla: Variant = SCRIPT_FIRE_GRID.new(Vector2.ZERO, Vector2i(5, 3), 95)
+	var tipos: PackedByteArray = grilla.tipo_combustible
+	var combustibles: PackedFloat32Array = grilla.combustible
+	tipos.fill(TIPO_SIN_COMBUSTIBLE)
+	combustibles.fill(0.0)
+	var celda_sotavento: int = 9
+	var celda_contraviento: int = 5
+	tipos[celda_sotavento] = TIPO_BOSQUE_SECO
+	tipos[celda_contraviento] = TIPO_BOSQUE_SECO
+	combustibles[celda_sotavento] = 100.0
+	combustibles[celda_contraviento] = 100.0
+	grilla.tipo_combustible = tipos
+	grilla.combustible = combustibles
+	grilla.reconstruir_contadores()
+	var encendidas: int = grilla.propagar_por_chispa(
+		Vector2(5.0, 3.0),
+		Vector2(55.0 / 3.6, 0.0),
+		8.0,
+		1.0
+	)
+	var correcto: bool = (
+		encendidas == 1
+		and grilla.estado[celda_sotavento] == ESTADO_ARDIENDO
+		and grilla.estado[celda_contraviento] == ESTADO_SANO
+	)
+	_informar("las chispas favorecen la dirección del viento", correcto)
+	return correcto
+
 func _medir_velocidad_media(
 	tipo: int,
 	viento: Vector2,
@@ -306,7 +337,7 @@ func _probar_serializacion() -> bool:
 func _probar_duracion_combustion() -> bool:
 	var bosque: Variant = SCRIPT_FIRE_GRID.new(Vector2.ZERO, Vector2i(1, 1), 81)
 	bosque.encender(Vector2i.ZERO)
-	for _paso in range(222):
+	for _paso in range(444):
 		bosque.paso(0.3, Vector2.ZERO)
 	var bosque_aun_ardiendo: bool = bosque.estado[0] == ESTADO_ARDIENDO
 	bosque.paso(0.3, Vector2.ZERO)

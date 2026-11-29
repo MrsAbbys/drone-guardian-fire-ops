@@ -1,13 +1,16 @@
 extends Node3D
 
+signal fuego_apagado(arbol: Node3D)
+signal intensidad_fuego_cambiada(arbol: Node3D, intensidad: float, reduccion: float)
+
 const PALETA := preload("res://scripts/world/paleta.gd")
 const COLOR_COPA_VERDE := Color("#397b45")
 const COLOR_COPA_SECA := Color("#936b3e")
 const COLOR_COPA_QUEMADA := Color("#332820")
 const COLOR_CARBON := Color("#292421")
 const DURACION_CALENTAMIENTO: float = 5.0
-const DURACION_OSCURECIMIENTO: float = 2.0
-const DURACION_VAPOR_ENFRIAMIENTO: float = 1.2
+const DURACION_OSCURECIMIENTO: float = 4.0
+const DURACION_VAPOR_ENFRIAMIENTO: float = 2.4
 const DURACION_ENFRIAMIENTO_AGUA: float = 18.0
 const ESTADO_MOJADO: int = 3
 const INTERVALO_CHISPAS_MIN: float = 6.0
@@ -15,6 +18,7 @@ const INTERVALO_CHISPAS_MAX: float = 10.0
 
 var forma_arbol: int = 0
 var semilla_arbol: int = 0
+var escala_humo_visual: float = 1.0
 var rng := RandomNumberGenerator.new()
 var _ramas: Array[MeshInstance3D] = []
 var _copa_viva: Node3D
@@ -26,15 +30,38 @@ var _vapor_enfriamiento: GPUParticles3D
 var _fase_fuego: int = 0
 var intensidad_fuego: float = 0.0
 var tiempo_enfriamiento_agua: float = 0.0
+var _duracion_calentamiento_fuego: float = DURACION_CALENTAMIENTO
+var _duracion_enfriamiento_agua: float = DURACION_ENFRIAMIENTO_AGUA
+var _intervalo_chispas_min: float = INTERVALO_CHISPAS_MIN
+var _intervalo_chispas_max: float = INTERVALO_CHISPAS_MAX
 var _tiempo_fase: float = 0.0
 var _tiempo_chispas: float = 0.0
 var _tiempo_vapor_restante: float = 0.0
 var _intervalo_chispas_siguiente: float = 8.0
 var _progreso_quemado: float = 0.0
+var _registrado_en_hud: bool = false
 
 func configurar(_hud_ref: Node, forma: int, semilla: int) -> void:
 	forma_arbol = forma
 	semilla_arbol = semilla
+
+func configurar_escala_humo_visual(escala: float) -> void:
+	escala_humo_visual = clampf(escala, 1.0, 4.0)
+
+func configurar_parametros_incendio(
+	duracion_calentamiento: float,
+	duracion_enfriamiento: float,
+	intervalo_chispas_min: float = INTERVALO_CHISPAS_MIN,
+	intervalo_chispas_max: float = INTERVALO_CHISPAS_MAX
+) -> void:
+	_duracion_calentamiento_fuego = maxf(duracion_calentamiento, 0.5)
+	_duracion_enfriamiento_agua = maxf(duracion_enfriamiento, 0.0)
+	_intervalo_chispas_min = maxf(intervalo_chispas_min, 0.5)
+	_intervalo_chispas_max = maxf(intervalo_chispas_max, _intervalo_chispas_min)
+	_intervalo_chispas_siguiente = rng.randf_range(
+		_intervalo_chispas_min,
+		_intervalo_chispas_max
+	)
 
 func _ready() -> void:
 	rng.seed = semilla_arbol
@@ -42,7 +69,11 @@ func _ready() -> void:
 	_crear_forma_arbol()
 	if is_instance_valid(FireGridServer) and FireGridServer.has_signal("viento_cambiado"):
 		FireGridServer.viento_cambiado.connect(_al_cambiar_viento)
-		_actualizar_viento(FireGridServer.obtener_viento())
+		var viento_actual: Vector2 = FireGridServer.obtener_viento()
+		_actualizar_viento(
+			viento_actual.normalized() if viento_actual.length_squared() > 0.0 else Vector2.RIGHT,
+			viento_actual.length()
+		)
 
 func _exit_tree() -> void:
 	if (
@@ -76,10 +107,15 @@ func _process(delta: float) -> void:
 				_vapor_enfriamiento.emitting = false
 	if _fase_fuego == 1:
 		_tiempo_fase += delta
-		var avance_calentamiento := clampf(_tiempo_fase / DURACION_CALENTAMIENTO, 0.0, 1.0)
+		var avance_calentamiento: float = clampf(
+			_tiempo_fase / _duracion_calentamiento_fuego,
+			0.0,
+			1.0
+		)
 		_progreso_quemado = maxf(_progreso_quemado, avance_calentamiento)
 		_actualizar_color_copa(lerp(COLOR_COPA_VERDE, COLOR_COPA_SECA, _progreso_quemado))
-		if _tiempo_fase >= DURACION_CALENTAMIENTO:
+		_actualizar_volumen_follaje()
+		if _tiempo_fase >= _duracion_calentamiento_fuego:
 			_iniciar_fase_intensa()
 	elif _fase_fuego == 2:
 		_tiempo_fase += delta
@@ -87,12 +123,13 @@ func _process(delta: float) -> void:
 		var avance_oscurecimiento := clampf(_tiempo_fase / DURACION_OSCURECIMIENTO, 0.0, 1.0)
 		_progreso_quemado = 1.0
 		_actualizar_color_copa(lerp(COLOR_COPA_SECA, COLOR_COPA_QUEMADA, avance_oscurecimiento))
+		_actualizar_volumen_follaje()
 		if _tiempo_chispas >= _intervalo_chispas_siguiente:
 			_tiempo_chispas = 0.0
 			_intentar_contagio_por_chispa()
 			_intervalo_chispas_siguiente = rng.randf_range(
-				INTERVALO_CHISPAS_MIN,
-				INTERVALO_CHISPAS_MAX
+				_intervalo_chispas_min,
+				_intervalo_chispas_max
 			)
 
 func _crear_forma_arbol() -> void:
@@ -264,19 +301,30 @@ func actualizar_estado_fuego(estado: int) -> void:
 				return
 			if _fase_fuego == 0:
 				_fase_fuego = 1
+				add_to_group("fuego")
 				intensidad_fuego = 100.0
 				_tiempo_fase = 0.0
+				_registrar_en_hud()
 				_crear_efectos_fuego()
 				if is_instance_valid(_humo):
 					_humo.emitting = true
+				if is_instance_valid(_llamas):
+					_llamas.emitting = true
 				_actualizar_visual_intensidad_fuego()
 		2:
 			tiempo_enfriamiento_agua = 0.0
 			_consumir_por_grilla()
 		3:
+			var estaba_ardiendo: bool = _fase_fuego == 1 or _fase_fuego == 2
+			if estaba_ardiendo:
+				_progreso_quemado = maxf(_progreso_quemado, 0.55)
+				_actualizar_color_copa(
+					lerp(COLOR_COPA_VERDE, COLOR_COPA_SECA, _progreso_quemado)
+				)
+				_actualizar_volumen_follaje()
 			tiempo_enfriamiento_agua = maxf(
 				tiempo_enfriamiento_agua,
-				DURACION_ENFRIAMIENTO_AGUA
+				_duracion_enfriamiento_agua
 			)
 			_detener_fuego()
 		_:
@@ -287,9 +335,15 @@ func actualizar_estado_fuego(estado: int) -> void:
 func actualizar_intensidad_fuego(valor: float) -> void:
 	var intensidad_anterior: float = intensidad_fuego
 	intensidad_fuego = clampf(valor, 0.0, 100.0)
+	var progreso_por_agua: float = (100.0 - intensidad_fuego) / 100.0 * 0.55
+	_progreso_quemado = maxf(_progreso_quemado, progreso_por_agua)
+	_actualizar_color_copa(lerp(COLOR_COPA_VERDE, COLOR_COPA_SECA, _progreso_quemado))
+	_actualizar_volumen_follaje()
 	_actualizar_visual_intensidad_fuego()
 	if intensidad_fuego >= intensidad_anterior:
 		return
+	var reduccion: float = intensidad_anterior - intensidad_fuego
+	intensidad_fuego_cambiada.emit(self, intensidad_fuego, reduccion)
 	_tiempo_vapor_restante = DURACION_VAPOR_ENFRIAMIENTO
 	if is_instance_valid(_vapor_enfriamiento):
 		_vapor_enfriamiento.amount_ratio = clampf(
@@ -301,6 +355,27 @@ func actualizar_intensidad_fuego(valor: float) -> void:
 			_vapor_enfriamiento.restart()
 		_vapor_enfriamiento.emitting = true
 
+func apply_water_damage(cantidad: float) -> bool:
+	if (
+		cantidad <= 0.0
+		or intensidad_fuego <= 0.0
+		or _fase_fuego == 0
+		or _fase_fuego == 3
+	):
+		return false
+	actualizar_intensidad_fuego(intensidad_fuego - cantidad)
+	if intensidad_fuego <= 0.0:
+		tiempo_enfriamiento_agua = maxf(
+			tiempo_enfriamiento_agua,
+			_duracion_enfriamiento_agua
+		)
+		_extinguir_por_agua()
+		return true
+	return false
+
+func recibir_agua(cantidad: float) -> bool:
+	return apply_water_damage(cantidad)
+
 func _actualizar_visual_intensidad_fuego() -> void:
 	var proporcion: float = clampf(intensidad_fuego / 100.0, 0.0, 1.0)
 	if is_instance_valid(_llamas):
@@ -311,6 +386,11 @@ func _actualizar_visual_intensidad_fuego() -> void:
 		_brasas.emitting = _fase_fuego == 2 and proporcion > 0.0
 	if is_instance_valid(_humo):
 		_humo.amount_ratio = proporcion
+
+func get_fire_target_position() -> Vector3:
+	if is_instance_valid(_llamas) and _llamas.emitting:
+		return _llamas.global_position
+	return global_position + Vector3.UP * 5.5
 
 func carbonizar_por_grilla() -> void:
 	_consumir_por_grilla()
@@ -325,7 +405,11 @@ func _crear_efectos_fuego() -> void:
 	if not is_instance_valid(_vapor_enfriamiento):
 		_vapor_enfriamiento = _crear_vapor_enfriamiento()
 	if is_instance_valid(FireGridServer):
-		_actualizar_viento(FireGridServer.obtener_viento())
+		var viento_actual: Vector2 = FireGridServer.obtener_viento()
+		_actualizar_viento(
+			viento_actual.normalized() if viento_actual.length_squared() > 0.0 else Vector2.RIGHT,
+			viento_actual.length()
+		)
 
 func _crear_particulas(
 	nombre: String,
@@ -333,37 +417,64 @@ func _crear_particulas(
 	duracion: float,
 	color: Color
 ) -> GPUParticles3D:
+	var es_humo: bool = nombre == "HumoLigero"
+	var escala_efecto: float = escala_humo_visual if es_humo else 1.0
 	var particulas := GPUParticles3D.new()
 	particulas.name = nombre
 	particulas.position = Vector3(0.0, 5.5, 0.0)
-	particulas.amount = cantidad
-	particulas.lifetime = duracion
+	particulas.amount = cantidad * (2 if es_humo and escala_humo_visual > 1.0 else 1)
+	particulas.lifetime = duracion * (2.2 if es_humo and escala_humo_visual > 1.0 else 1.0)
 	particulas.emitting = false
-	particulas.visibility_aabb = AABB(Vector3(-5.0, -2.0, -5.0), Vector3(10.0, 14.0, 10.0))
+	particulas.visibility_aabb = (
+		AABB(Vector3(-12.0, -4.0, -12.0), Vector3(24.0, 42.0, 24.0))
+		if es_humo and escala_humo_visual > 1.0
+		else AABB(Vector3(-5.0, -2.0, -5.0), Vector3(10.0, 14.0, 10.0))
+	)
 	var proceso := ParticleProcessMaterial.new()
 	proceso.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	proceso.emission_sphere_radius = 0.5
+	proceso.emission_sphere_radius = 0.5 * escala_efecto
 	proceso.direction = Vector3.UP
 	proceso.spread = 18.0
-	proceso.initial_velocity_min = 1.0 if nombre == "HumoLigero" else 3.0
-	proceso.initial_velocity_max = 2.0 if nombre == "HumoLigero" else 6.0
-	proceso.gravity = Vector3(0.0, 1.8, 0.0)
-	proceso.scale_min = 0.22 if nombre == "HumoLigero" else 0.08
-	proceso.scale_max = 0.65 if nombre == "HumoLigero" else 0.2
+	proceso.initial_velocity_min = (
+		3.0 if es_humo and escala_humo_visual > 1.0
+		else 1.0 if es_humo
+		else 3.0
+	)
+	proceso.initial_velocity_max = (
+		6.0 if es_humo and escala_humo_visual > 1.0
+		else 2.0 if es_humo
+		else 6.0
+	)
+	proceso.gravity = (
+		Vector3(0.0, -0.35, 0.0)
+		if es_humo and escala_humo_visual > 1.0
+		else Vector3(0.0, 1.8, 0.0)
+	)
+	proceso.scale_min = (0.22 if es_humo else 0.08) * escala_efecto
+	proceso.scale_max = (0.65 if es_humo else 0.2) * escala_efecto
 	particulas.process_material = proceso
 	var material_particula := StandardMaterial3D.new()
 	material_particula.albedo_color = color
 	material_particula.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material_particula.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	if nombre != "HumoLigero":
+	if es_humo and escala_humo_visual > 1.0:
+		material_particula.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		material_particula.cull_mode = BaseMaterial3D.CULL_DISABLED
+	elif not es_humo:
 		material_particula.emission_enabled = true
 		material_particula.emission = color
 		material_particula.emission_energy_multiplier = 1.5
-	var esfera := SphereMesh.new()
-	esfera.radius = 0.22
-	esfera.height = 0.44
-	esfera.material = material_particula
-	particulas.draw_pass_1 = esfera
+	if es_humo and escala_humo_visual > 1.0:
+		var malla_humo := QuadMesh.new()
+		malla_humo.size = Vector2(1.6, 1.6)
+		malla_humo.material = material_particula
+		particulas.draw_pass_1 = malla_humo
+	else:
+		var esfera := SphereMesh.new()
+		esfera.radius = 0.22
+		esfera.height = 0.44
+		esfera.material = material_particula
+		particulas.draw_pass_1 = esfera
 	add_child(particulas)
 	return particulas
 
@@ -372,8 +483,8 @@ func _iniciar_fase_intensa() -> void:
 	_tiempo_fase = 0.0
 	_tiempo_chispas = 0.0
 	_intervalo_chispas_siguiente = rng.randf_range(
-		INTERVALO_CHISPAS_MIN,
-		INTERVALO_CHISPAS_MAX
+		_intervalo_chispas_min,
+		_intervalo_chispas_max
 	)
 	_crear_efectos_fuego()
 	if is_instance_valid(_humo):
@@ -385,6 +496,7 @@ func _iniciar_fase_intensa() -> void:
 	_actualizar_visual_intensidad_fuego()
 
 func _detener_fuego() -> void:
+	remove_from_group("fuego")
 	if _fase_fuego == 3:
 		return
 	_fase_fuego = 0
@@ -396,6 +508,7 @@ func _detener_fuego() -> void:
 			particulas.emitting = false
 
 func _consumir_por_grilla() -> void:
+	remove_from_group("fuego")
 	if _fase_fuego == 3:
 		return
 	_fase_fuego = 3
@@ -414,6 +527,23 @@ func _consumir_por_grilla() -> void:
 		var tween := create_tween()
 		tween.tween_property(_copa_viva, "scale", Vector3.ONE * 0.02, 1.2)
 		tween.finished.connect(_ocultar_copa_consumida)
+	if not is_instance_valid(FireGridServer) or not FireGridServer.activa:
+		fuego_apagado.emit(self)
+
+func _extinguir_por_agua() -> void:
+	_progreso_quemado = maxf(_progreso_quemado, 0.55)
+	_actualizar_color_copa(lerp(COLOR_COPA_VERDE, COLOR_COPA_SECA, _progreso_quemado))
+	_actualizar_volumen_follaje()
+	_detener_fuego()
+	fuego_apagado.emit(self)
+
+func _registrar_en_hud() -> void:
+	if _registrado_en_hud or (is_instance_valid(FireGridServer) and FireGridServer.activa):
+		return
+	var hud: Node = get_tree().root.find_child("TacticalHUD", true, false)
+	if is_instance_valid(hud) and hud.has_method("register_fire_tree"):
+		hud.call("register_fire_tree", self)
+		_registrado_en_hud = true
 
 func _ocultar_copa_consumida() -> void:
 	if is_instance_valid(_copa_viva):
@@ -423,11 +553,31 @@ func _actualizar_color_copa(color: Color) -> void:
 	if is_instance_valid(_material_copa):
 		_material_copa.albedo_color = color
 
+func _actualizar_volumen_follaje() -> void:
+	if not is_instance_valid(_copa_viva):
+		return
+	var follaje: Array[MeshInstance3D] = []
+	for elemento: Node in _copa_viva.get_children():
+		if elemento is MeshInstance3D:
+			follaje.append(elemento as MeshInstance3D)
+	if follaje.is_empty():
+		return
+	var fraccion_visible: float = clampf(1.0 - _progreso_quemado * 0.7, 0.3, 1.0)
+	var cantidad_visible: int = maxi(
+		1,
+		ceili(float(follaje.size()) * fraccion_visible)
+	)
+	for indice: int in range(follaje.size()):
+		var hoja: MeshInstance3D = follaje[indice]
+		if is_instance_valid(hoja):
+			hoja.visible = indice < cantidad_visible
+	_copa_viva.scale = Vector3.ONE * lerpf(1.0, 0.72, _progreso_quemado)
+
 func _crear_vapor_enfriamiento() -> GPUParticles3D:
 	var vapor: GPUParticles3D = GPUParticles3D.new()
 	vapor.name = "VaporEnfriamiento"
 	vapor.position = Vector3(0.0, 5.5, 0.0)
-	vapor.amount = 24
+	vapor.amount = 72
 	vapor.lifetime = DURACION_VAPOR_ENFRIAMIENTO
 	vapor.one_shot = false
 	vapor.emitting = false
@@ -435,37 +585,50 @@ func _crear_vapor_enfriamiento() -> GPUParticles3D:
 	vapor.visibility_aabb = AABB(Vector3(-5.0, -2.0, -5.0), Vector3(10.0, 14.0, 10.0))
 	var proceso: ParticleProcessMaterial = ParticleProcessMaterial.new()
 	proceso.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	proceso.emission_sphere_radius = 0.5
+	proceso.emission_sphere_radius = 0.85
 	proceso.direction = Vector3.UP
-	proceso.spread = 22.0
-	proceso.initial_velocity_min = 0.5
-	proceso.initial_velocity_max = 1.4
-	proceso.gravity = Vector3(0.0, 0.35, 0.0)
-	proceso.scale_min = 0.28
-	proceso.scale_max = 0.68
+	proceso.spread = 28.0
+	proceso.initial_velocity_min = 0.8
+	proceso.initial_velocity_max = 2.0
+	proceso.gravity = Vector3(0.0, 0.15, 0.0)
+	proceso.scale_min = 0.48
+	proceso.scale_max = 0.95
 	vapor.process_material = proceso
 	var material_vapor: StandardMaterial3D = StandardMaterial3D.new()
-	material_vapor.albedo_color = Color(0.86, 0.93, 1.0, 0.68)
+	material_vapor.albedo_color = Color(0.94, 0.98, 1.0, 0.82)
 	material_vapor.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material_vapor.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var malla_vapor: SphereMesh = SphereMesh.new()
-	malla_vapor.radius = 0.3
-	malla_vapor.height = 0.6
+	malla_vapor.radius = 0.42
+	malla_vapor.height = 0.84
 	malla_vapor.material = material_vapor
 	vapor.draw_pass_1 = malla_vapor
 	add_child(vapor)
 	return vapor
 
-func _al_cambiar_viento(direccion: Vector2, _velocidad: float) -> void:
-	_actualizar_viento(direccion)
+func _al_cambiar_viento(direccion: Vector2, velocidad: float) -> void:
+	_actualizar_viento(direccion, velocidad)
 
-func _actualizar_viento(direccion: Vector2) -> void:
+func _actualizar_viento(direccion: Vector2, velocidad: float) -> void:
+	var viento_normalizado: Vector2 = (
+		direccion.normalized() if direccion.length_squared() > 0.0 else Vector2.RIGHT
+	)
+	if is_instance_valid(_humo) and escala_humo_visual > 1.0:
+		var proceso_humo := _humo.process_material as ParticleProcessMaterial
+		if is_instance_valid(proceso_humo):
+			var influencia_viento: float = clampf(velocidad / 55.0, 0.0, 1.0)
+			var direccion_humo: Vector3 = Vector3(
+				viento_normalizado.x * influencia_viento * 0.8,
+				1.0,
+				viento_normalizado.y * influencia_viento * 0.8
+			)
+			proceso_humo.direction = direccion_humo.normalized()
 	if not is_instance_valid(_brasas):
 		return
 	var proceso := _brasas.process_material as ParticleProcessMaterial
 	if not is_instance_valid(proceso):
 		return
-	var vector_viento := Vector3(direccion.x, 0.55, direccion.y)
+	var vector_viento := Vector3(viento_normalizado.x, 0.55, viento_normalizado.y)
 	proceso.direction = vector_viento.normalized() if vector_viento.length_squared() > 0.0 else Vector3.UP
 
 func _intentar_contagio_por_chispa() -> void:
@@ -477,4 +640,4 @@ func _intentar_contagio_por_chispa() -> void:
 		or not FireGridServer.activa
 	):
 		return
-	FireGridServer.propagar_chispa(global_position, FireGridServer.obtener_viento().normalized())
+	FireGridServer.propagar_chispa(global_position, FireGridServer.obtener_viento())

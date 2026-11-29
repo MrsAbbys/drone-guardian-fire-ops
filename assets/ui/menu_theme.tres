@@ -1,118 +1,217 @@
-[gd_resource type="Theme" load_steps=7 format=3]
+[gd_resource type="Theme" format=3 uid="uid://45583sxrgwps"]
 
-[sub_resource type="StyleBoxFlat" id="PanelSurface"]
-bg_color = Color(0.025, 0.045, 0.065, 0.86)
-border_width_left = 1
+[sub_resource type="StyleBoxFlat" id="ButtonDisabled"]
+content_margin_left = 16.0
+content_margin_right = 16.0
+bg_color = Color(0.035, 0.045, 0.065, 0.94)
+border_width_left = 5
 border_width_top = 1
 border_width_right = 1
 border_width_bottom = 1
-border_color = Color(0.28, 0.32, 0.34, 0.85)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
+border_color = Color(0.35, 0.38, 0.42, 0.72)
+corner_radius_top_left = 16
+corner_radius_top_right = 2
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="ButtonHover"]
+content_margin_left = 18.0
+content_margin_right = 16.0
+bg_color = Color(0.10, 0.085, 0.07, 0.98)
+border_width_left = 5
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.721569, 0, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 2
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 2
+shadow_color = Color(1, 0.415686, 0, 0.3)
+shadow_size = 8
+
+[sub_resource type="StyleBoxFlat" id="ButtonNormal"]
+content_margin_left = 16.0
+content_margin_right = 16.0
+bg_color = Color(0.04, 0.07, 0.12, 0.9)
+border_width_left = 5
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.415686, 0, 0.75)
+corner_radius_top_left = 16
+corner_radius_top_right = 2
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="ButtonPressed"]
+content_margin_left = 18.0
+content_margin_right = 16.0
+bg_color = Color(0.19, 0.085, 0.025, 1)
+border_width_left = 5
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.721569, 0, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 2
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="PanelSurface"]
 content_margin_left = 18.0
 content_margin_top = 14.0
 content_margin_right = 18.0
 content_margin_bottom = 14.0
-
-[sub_resource type="StyleBoxFlat" id="ButtonNormal"]
-bg_color = Color(0.06, 0.085, 0.105, 0.94)
-border_width_left = 3
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.28, 0.32, 0.34, 0.9)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
-content_margin_left = 16.0
-content_margin_right = 16.0
-
-[sub_resource type="StyleBoxFlat" id="ButtonHover"]
-bg_color = Color(0.15, 0.17, 0.17, 1)
-border_width_left = 5
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.36, 0.08, 1)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
-content_margin_left = 18.0
-content_margin_right = 16.0
-
-[sub_resource type="StyleBoxFlat" id="ButtonPressed"]
-bg_color = Color(0.19, 0.105, 0.055, 1)
-border_width_left = 5
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.36, 0.08, 1)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
-content_margin_left = 18.0
-content_margin_right = 16.0
-
-[sub_resource type="StyleBoxFlat" id="ButtonDisabled"]
-bg_color = Color(0.055, 0.065, 0.07, 0.8)
-border_width_left = 3
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.25, 0.27, 0.28, 0.65)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
-content_margin_left = 16.0
-content_margin_right = 16.0
+bg_color = Color(0.03, 0.06, 0.1, 0.92)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0, 0.941176, 1, 0.9)
+corner_radius_top_left = 10
+corner_radius_top_right = 3
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="PanelInset"]
-bg_color = Color(0.045, 0.06, 0.07, 0.94)
-border_width_left = 2
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.36, 0.08, 0.75)
-corner_radius_top_left = 6
-corner_radius_top_right = 6
-corner_radius_bottom_right = 6
-corner_radius_bottom_left = 6
 content_margin_left = 16.0
 content_margin_top = 12.0
 content_margin_right = 16.0
 content_margin_bottom = 12.0
+bg_color = Color(0.04, 0.07, 0.12, 0.96)
+border_width_left = 3
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.415686, 0, 0.78)
+corner_radius_top_left = 8
+corner_radius_top_right = 2
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 2
+
+[sub_resource type="StyleBoxFlat" id="NeonButtonNormal"]
+content_margin_left = 16.0
+content_margin_right = 12.0
+bg_color = Color(0, 0.88, 0.96, 1)
+border_width_left = 5
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0, 0.941176, 1, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 2
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 2
+shadow_color = Color(0, 0.85, 0.95, 0.35)
+shadow_size = 6
+
+[sub_resource type="StyleBoxFlat" id="NeonButtonHover"]
+content_margin_left = 18.0
+content_margin_right = 12.0
+bg_color = Color(0.02, 0.96, 1, 1)
+border_width_left = 5
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(1, 0.721569, 0, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 2
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 2
+shadow_color = Color(0, 0.85, 0.95, 0.55)
+shadow_size = 10
+
+[sub_resource type="StyleBoxFlat" id="PrimaryButtonNormal"]
+content_margin_left = 24.0
+content_margin_top = 10.0
+content_margin_right = 24.0
+content_margin_bottom = 10.0
+bg_color = Color(1, 0.415686, 0, 1)
+border_width_left = 3
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 0.721569, 0, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 2
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 2
+shadow_color = Color(1, 0.36, 0, 0.3)
+shadow_size = 7
+
+[sub_resource type="StyleBoxFlat" id="PrimaryButtonHover"]
+content_margin_left = 24.0
+content_margin_top = 10.0
+content_margin_right = 24.0
+content_margin_bottom = 10.0
+bg_color = Color(1, 0.5, 0.04, 1)
+border_width_left = 3
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 0.82, 0.12, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 2
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 2
+shadow_color = Color(1, 0.55, 0, 0.5)
+shadow_size = 12
+
+[sub_resource type="SystemFont" id="TacticalBoldFont"]
+font_names = PackedStringArray("Arial")
+font_weight = 700
 
 [resource]
 default_font_size = 16
-Panel/styles/panel = SubResource("PanelSurface")
-PanelContainer/styles/panel = SubResource("PanelInset")
-Label/colors/font_color = Color(0.92, 0.94, 0.95, 1)
-Label/font_sizes/font_size = 16
-Button/colors/font_color = Color(0.92, 0.94, 0.95, 1)
+Button/colors/font_color = Color(0.95, 0.96, 0.98, 1)
+Button/colors/font_disabled_color = Color(0.52, 0.56, 0.62, 1)
 Button/colors/font_hover_color = Color(1, 1, 1, 1)
-Button/colors/font_pressed_color = Color(1, 0.78, 0.52, 1)
-Button/colors/font_disabled_color = Color(0.58, 0.6, 0.6, 1)
+Button/colors/font_pressed_color = Color(1, 0.82, 0.52, 1)
 Button/font_sizes/font_size = 20
-Button/styles/normal = SubResource("ButtonNormal")
-Button/styles/hover = SubResource("ButtonHover")
-Button/styles/pressed = SubResource("ButtonPressed")
 Button/styles/disabled = SubResource("ButtonDisabled")
-PrimaryButton/base_type = "Button"
-PrimaryButton/colors/font_color = Color(1, 0.93, 0.82, 1)
-PrimaryButton/colors/font_hover_color = Color(1, 1, 1, 1)
-PrimaryButton/font_sizes/font_size = 24
-PrimaryButton/styles/normal = SubResource("ButtonPressed")
-SecondaryButton/base_type = "Button"
-SecondaryButton/colors/font_color = Color(0.67, 0.7, 0.7, 1)
-SecondaryButton/colors/font_hover_color = Color(0.92, 0.94, 0.95, 1)
-OptionButton/font_sizes/font_size = 16
-TabBar/font_sizes/font_size = 16
-LineEdit/font_sizes/font_size = 16
+Button/styles/focus = SubResource("ButtonHover")
+Button/styles/hover = SubResource("ButtonHover")
+Button/styles/normal = SubResource("ButtonNormal")
+Button/styles/pressed = SubResource("ButtonPressed")
 ItemList/font_sizes/font_size = 16
+Label/colors/font_color = Color(0.9, 0.94, 0.98, 1)
+Label/font_sizes/font_size = 16
+LineEdit/font_sizes/font_size = 16
+OptionButton/font_sizes/font_size = 16
+Panel/styles/panel = SubResource("PanelSurface")
+PanelContainer/styles/panel = SubResource("PanelSurface")
+PrimaryButton/base_type = &"Button"
+PrimaryButton/colors/font_color = Color(1, 1, 1, 1)
+PrimaryButton/colors/font_hover_color = Color(1, 1, 1, 1)
+PrimaryButton/colors/font_pressed_color = Color(1, 1, 1, 1)
+PrimaryButton/fonts/font = SubResource("TacticalBoldFont")
+PrimaryButton/font_sizes/font_size = 24
+PrimaryButton/styles/normal = SubResource("PrimaryButtonNormal")
+PrimaryButton/styles/hover = SubResource("PrimaryButtonHover")
+PrimaryButton/styles/pressed = SubResource("PrimaryButtonHover")
+PrimaryButton/styles/disabled = SubResource("ButtonDisabled")
+MenuDeployButton/base_type = &"Button"
+MenuDeployButton/colors/font_color = Color(1, 1, 1, 1)
+MenuDeployButton/colors/font_hover_color = Color(1, 1, 1, 1)
+MenuDeployButton/fonts/font = SubResource("TacticalBoldFont")
+MenuDeployButton/font_sizes/font_size = 20
+MenuDeployButton/styles/normal = SubResource("PrimaryButtonNormal")
+MenuDeployButton/styles/hover = SubResource("PrimaryButtonHover")
+MenuDeployButton/styles/pressed = SubResource("PrimaryButtonHover")
+MenuDeployButton/styles/disabled = SubResource("ButtonDisabled")
+SecondaryButton/base_type = &"Button"
+SecondaryButton/colors/font_color = Color(0.68, 0.72, 0.78, 1)
+SecondaryButton/colors/font_hover_color = Color(0.92, 0.94, 0.98, 1)
+NeonButton/base_type = &"Button"
+NeonButton/colors/font_color = Color(0.015, 0.045, 0.07, 1)
+NeonButton/colors/font_hover_color = Color(0.015, 0.045, 0.07, 1)
+NeonButton/colors/font_pressed_color = Color(0.015, 0.045, 0.07, 1)
+NeonButton/fonts/font = SubResource("TacticalBoldFont")
+NeonButton/font_sizes/font_size = 20
+NeonButton/styles/normal = SubResource("NeonButtonNormal")
+NeonButton/styles/hover = SubResource("NeonButtonHover")
+NeonButton/styles/pressed = SubResource("NeonButtonHover")
+NeonButton/styles/disabled = SubResource("NeonButtonNormal")
+TabBar/font_sizes/font_size = 16
 TextEdit/font_sizes/font_size = 16

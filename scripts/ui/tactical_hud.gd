@@ -2,6 +2,7 @@ extends CanvasLayer
 
 signal incendio_controlado
 
+const FLECHAS_BASE: Array[String] = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
 const RETRATO_NORMAL := preload("res://imagenes_sargento/bien.jpg")
 const RETRATO_CERCA := preload("res://imagenes_sargento/cerca.jpg")
 const RETRATO_ENOJADO := preload("res://imagenes_sargento/enojado.png")
@@ -9,7 +10,7 @@ const RETRATO_CONTENTO := preload("res://imagenes_sargento/bien.jpg")
 const TextosHartman := preload("res://scripts/ui/textos_hartman.gd")
 const SCRIPT_MARCADORES_TERMICOS := preload("res://scripts/ui/thermal_grid_overlay.gd")
 const SCRIPT_MINIMAPA := preload("res://scripts/ui/tactical_minimap.gd")
-const SHADER_VISION_TERMICA := preload("res://drone-guardian-fire-ops-main/assets/shaders/thermal_vision.gdshader")
+const SHADER_VISION_TERMICA := preload("res://assets/shaders/thermal_vision.gdshader")
 const BLOQUEO_GUIA_ALARMA_MS: int = 4000
 const INTERVALO_MENSAJES_GUIA_MS: int = 2000
 const INTERVALO_ANIMO_POSICION_MS: int = 5000
@@ -42,8 +43,8 @@ const TEXTOS_ESCENA: Dictionary = {
 @export_group("Feedback de recarga")
 @export_range(0.1, 1.5, 0.05) var duracion_pulso_barra_agua: float = 0.45
 @export var color_pulso_barra_agua: Color = Color(0.35, 0.8, 1.0, 1.0)
-@export_range(12, 24, 1) var tamano_texto_recarga: int = 16
 @export var texto_estado_recarga: String = "RECARGANDO…"
+@export_range(5.0, 40.0, 1.0) var velocidad_animacion_barra_agua: float = 18.0
 
 var textos_hartman = TextosHartman.new()
 @onready var lbl_alt: Label = $TopBar/GridData/AltVal
@@ -60,7 +61,7 @@ var textos_hartman = TextosHartman.new()
 @onready var detalles_meteorologia: Label = $LeftColumn/LeftStack/WeatherPanel/Details
 
 var flight_seconds: float = 192.0
-var mission_seconds_left: float = 932.0
+var mission_seconds_left: float = 900.0
 var fires_remaining: int = 0
 var initial_fire_count: int = 0
 var is_fire_defeated: bool = false
@@ -83,12 +84,17 @@ var ultima_advertencia_desperdicio: String = ""
 var ultima_advertencia_desperdicio_ms: int = -10000
 var guia_visible_hasta_ms: int = -10000
 var ultima_clave_dialogo_hartman: String = ""
-var indicador_viento: PanelContainer
+var indicador_viento: VBoxContainer
 var flecha_viento: Label
 var texto_viento: Label
 var aviso_viento: Label
 var _viento_direccion: Vector2 = Vector2.RIGHT
 var _viento_velocidad: float = 0.0
+var _temperatura_clima: float = 32.0
+var _humedad_clima: int = 35
+var _velocidad_clima_kmh: float = 18.0
+var _direccion_clima: String = "SE"
+var _clima_real_en_uso: bool = false
 var _aviso_viento_direccion: Vector2 = Vector2.RIGHT
 var _aviso_viento_velocidad: float = 0.0
 var _aviso_viento_segundos: float = 0.0
@@ -105,6 +111,8 @@ var _etiqueta_marca_objetivo: Label
 var _alerta_objetivo_critico: Label
 var _flecha_objetivo_critico: Label
 var _dron_local_objetivo: Node3D
+var _helipuerto_base: Node3D
+var _indicador_regreso_base: Label
 var _objetivo_critico_actual: Dictionary = {}
 var _objetivos_criticos_estado: Dictionary = {}
 var _tiempo_parpadeo_objetivo: float = 0.0
@@ -134,11 +142,17 @@ var _temporizador_interfaz_cooperativa: Timer
 var _viento_inicializado: bool = false
 var _ultimo_evento_viento_ms: int = 0
 var _recarga_activa: bool = false
+var _bombeo_continuo_activo: bool = false
+var _manguera_fuera_alcance: bool = false
 var _pulso_barra_agua: Tween
 var _color_barra_agua_original: Color = Color.WHITE
+var _agua_barra_visual: float = 0.0
+var _agua_barra_objetivo: float = 0.0
+var _agua_barra_maxima: float = 50.0
 
 func _ready() -> void:
 	_traducir_textos_escena()
+	get_viewport().size_changed.connect(_adaptar_layout_hud)
 	_panel_eventos = $RightColumn/RightStack/EventsPanel
 	_scroll_eventos = $RightColumn/RightStack/EventsPanel/EventsContent/EventsScroll
 	_texto_eventos = $RightColumn/RightStack/EventsPanel/EventsContent/EventsScroll/Events
@@ -198,7 +212,12 @@ func _ready() -> void:
 	_crear_indicadores_rol()
 	_crear_indicador_objetivo_critico()
 	_crear_interfaz_cooperativa()
+	_crear_indicador_regreso_base()
 	_crear_menu_pausa()
+	_adaptar_layout_hud()
+	_helipuerto_base = get_tree().get_first_node_in_group("base_helipad") as Node3D
+	if not MissionResults.mision_finalizada.is_connected(_al_finalizar_mision):
+		MissionResults.mision_finalizada.connect(_al_finalizar_mision)
 	var viento_actual := FireGridServer.obtener_viento()
 	_al_cambiar_viento(
 		FireGridServer.obtener_direccion_viento(),
@@ -239,9 +258,122 @@ func _traducir_textos_escena() -> void:
 			continue
 		control.set("text", tr(str(TEXTOS_ESCENA[ruta])))
 
+func _adaptar_layout_hud() -> void:
+	var tamano := get_viewport().get_visible_rect().size
+	if tamano.x <= 0.0 or tamano.y <= 0.0:
+		return
+	var ancho_columna: float = 240.0 if tamano.x >= 1200.0 else 216.0
+	if tamano.x < 960.0:
+		ancho_columna = 192.0
+	var columna_izquierda := get_node_or_null("LeftColumn") as MarginContainer
+	var columna_derecha := get_node_or_null("RightColumn") as MarginContainer
+	if is_instance_valid(columna_izquierda):
+		columna_izquierda.offset_right = 12.0 + ancho_columna
+	if is_instance_valid(columna_derecha):
+		columna_derecha.offset_left = -12.0 - ancho_columna
+
+	var altura_reducida: bool = tamano.y < 800.0
+	var muy_baja: bool = tamano.y < 560.0
+	var clima := get_node_or_null("LeftColumn/LeftStack/WeatherPanel") as Control
+	var titulo_clima := get_node_or_null(
+		"LeftColumn/LeftStack/WeatherPanel/Title"
+	) as Label
+	var detalles_clima := get_node_or_null(
+		"LeftColumn/LeftStack/WeatherPanel/Details"
+	) as Label
+	var panel_fuego := get_node_or_null("RightColumn/RightStack/FireStatePanel") as Control
+	var titulo_fuego := get_node_or_null(
+		"RightColumn/RightStack/FireStatePanel/Title"
+	) as Label
+	var datos_fuego := get_node_or_null(
+		"RightColumn/RightStack/FireStatePanel/FireData"
+	) as Label
+	var panel_mapa := get_node_or_null("RightColumn/RightStack/TacticalRadar") as Control
+	var mapa := get_node_or_null("RightColumn/RightStack/TacticalRadar/MapSim") as Control
+	var titulo_mapa := get_node_or_null(
+		"RightColumn/RightStack/TacticalRadar/RadarTitle"
+	) as Label
+	var leyenda_mapa := get_node_or_null(
+		"RightColumn/RightStack/TacticalRadar/Legend"
+	) as Label
+	var panel_eventos := get_node_or_null("RightColumn/RightStack/EventsPanel") as Control
+	var altura_fuego: float = 112.0 if muy_baja else (132.0 if altura_reducida else 170.0)
+	var altura_mapa: float = 130.0 if muy_baja else (166.0 if altura_reducida else 196.0)
+	var altura_clima: float = (
+		140.0 if muy_baja else (210.0 if tamano.y >= 680.0 else 170.0)
+	)
+	if is_instance_valid(clima):
+		clima.custom_minimum_size.y = altura_clima
+	if is_instance_valid(titulo_clima):
+		titulo_clima.offset_right = ancho_columna - 16.0
+	if is_instance_valid(detalles_clima):
+		detalles_clima.offset_right = ancho_columna - 16.0
+		detalles_clima.add_theme_font_size_override(
+			"font_size",
+			9 if muy_baja else 10
+		)
+		detalles_clima.add_theme_constant_override("line_spacing", 0)
+	if is_instance_valid(indicador_viento):
+		indicador_viento.position = Vector2(8.0, 146.0)
+		indicador_viento.size = Vector2(ancho_columna - 16.0, 56.0)
+		indicador_viento.custom_minimum_size = Vector2(ancho_columna - 16.0, 56.0)
+		indicador_viento.visible = tamano.y >= 680.0
+	if is_instance_valid(panel_fuego):
+		panel_fuego.custom_minimum_size.y = altura_fuego
+	if is_instance_valid(titulo_fuego):
+		titulo_fuego.offset_right = ancho_columna - 16.0
+	if is_instance_valid(datos_fuego):
+		datos_fuego.offset_right = ancho_columna - 16.0
+		datos_fuego.offset_bottom = altura_fuego - 8.0
+		datos_fuego.add_theme_font_size_override(
+			"font_size",
+			9 if muy_baja else (10 if altura_reducida else 11)
+		)
+	if is_instance_valid(panel_mapa):
+		panel_mapa.custom_minimum_size.y = altura_mapa
+	if is_instance_valid(mapa):
+		mapa.offset_right = ancho_columna - 10.0
+		mapa.offset_bottom = altura_mapa - 38.0
+	if is_instance_valid(titulo_mapa):
+		titulo_mapa.offset_right = ancho_columna - 8.0
+	if is_instance_valid(leyenda_mapa):
+		leyenda_mapa.offset_top = altura_mapa - 32.0
+		leyenda_mapa.offset_right = ancho_columna - 8.0
+		leyenda_mapa.offset_bottom = altura_mapa - 6.0
+	if is_instance_valid(panel_eventos):
+		panel_eventos.visible = tamano.y >= 560.0
+		panel_eventos.custom_minimum_size.y = 58.0 if altura_reducida else 80.0
+
+	var grid_datos := get_node_or_null("TopBar/GridData") as Control
+	if is_instance_valid(grid_datos):
+		grid_datos.offset_left = -minf(840.0, maxf(tamano.x - 400.0, 420.0))
+		grid_datos.add_theme_constant_override(
+			"separation",
+			8 if tamano.x < 1100.0 else 18
+		)
+	var etiqueta_sector := get_node_or_null("TopBar/TitleBox/SectorLabel") as Control
+	if is_instance_valid(etiqueta_sector):
+		etiqueta_sector.visible = tamano.x >= 900.0
+	var bloques_inferiores := get_node_or_null(
+		"BottomBar/BottomContent/BottomBlocks"
+	) as HBoxContainer
+	if is_instance_valid(bloques_inferiores):
+		var ancho_bloque: float = clampf((tamano.x - 64.0) / 4.0, 176.0, 240.0)
+		for bloque in bloques_inferiores.get_children():
+			if bloque is Control:
+				(bloque as Control).custom_minimum_size.x = ancho_bloque
+
 func _process(delta: float) -> void:
 	if _pauso_simulacion:
 		return
+	if is_instance_valid(water_bar):
+		_agua_barra_visual = move_toward(
+			_agua_barra_visual,
+			_agua_barra_objetivo,
+			velocidad_animacion_barra_agua * delta
+		)
+		water_bar.max_value = _agua_barra_maxima
+		water_bar.value = _agua_barra_visual
 	_actualizar_pings_tacticos()
 	_actualizar_alerta_objetivo_critico(delta)
 	if _rol_local == &"tactico":
@@ -256,7 +388,7 @@ func _process(delta: float) -> void:
 	else:
 		_actualizar_posicion_marca_objetivo()
 	flight_seconds += delta
-	mission_seconds_left = max(0.0, mission_seconds_left - delta)
+	mission_seconds_left = MissionResults.tiempo_restante_segundos()
 	if _aviso_viento_segundos > 0.0:
 		_aviso_viento_segundos = maxf(0.0, _aviso_viento_segundos - delta)
 		_tiempo_parpadeo_viento += delta
@@ -273,18 +405,22 @@ func _process(delta: float) -> void:
 	if lbl_time:
 		lbl_time.text = "%02d:%02d\n%s" % [f_min, f_sec, tr("HUD_TIME")]
 		
-	var m_min = int(mission_seconds_left) / 60
-	var m_sec = int(mission_seconds_left) % 60
+	var segundos_restantes: int = ceili(mission_seconds_left)
+	var m_min: int = segundos_restantes / 60
+	var m_sec: int = segundos_restantes % 60
 	if lbl_timer_bottom:
 		lbl_timer_bottom.text = "%02d:%02d" % [m_min, m_sec]
 
 	# Si la misión ya acabó y el dron sigue dando vueltas en lugar de aterrizar
 	if is_fire_defeated and not drone_landed:
 		post_mission_timer += delta
+		_actualizar_guia_regreso_base()
 		if post_mission_timer >= 12.0 and post_mission_timer < 12.2:
 			trigger_hartman_warning("delay_rtb")
 		elif post_mission_timer >= 24.0 and post_mission_timer < 24.2:
 			_decir_hartman("regreso_urgente", "angry")
+	elif is_instance_valid(_indicador_regreso_base):
+		_indicador_regreso_base.visible = false
 
 func _unhandled_input(event: InputEvent) -> void:
 	if (
@@ -317,26 +453,30 @@ func update_telemetry(alt: float, spd: float, dist: float, water: float, max_wat
 	if lbl_dist:
 		lbl_dist.text = "%d M\n%s" % [int(dist), tr("HUD_BASE_DISTANCE")]
 
-	var water_pct = int((water / max_water) * 100.0) if max_water > 0 else 0
 	update_water_level(water, max_water)
 	if alert_label:
-		alert_label.remove_theme_font_size_override("font_size")
+		alert_label.add_theme_font_size_override("font_size", 14)
 		if health <= 35.0:
 			alert_label.text = tr("HUD_CRITICAL_DAMAGE") % int(health)
+		elif _bombeo_continuo_activo:
+			alert_label.text = tr("HUD_PUMPING_CONTINUOUS")
+		elif _manguera_fuera_alcance:
+			alert_label.text = tr("HUD_HOSE_OUT_OF_RANGE")
 		elif _recarga_activa:
 			alert_label.text = texto_estado_recarga
-			alert_label.add_theme_font_size_override("font_size", tamano_texto_recarga)
 		elif near_water and water < max_water:
 			alert_label.text = tr("HUD_REFILLING") % [int(water), int(max_water)]
 		else:
 			alert_label.text = tr("HUD_WATER_HEALTH") % [
-				int(water), int(max_water), get_ascii_bar(water_pct), int(health)
+				int(water), int(max_water), int(health)
 			]
 
 func update_water_level(current: float, maximum: float) -> void:
 	if water_bar:
-		water_bar.max_value = maximum
-		water_bar.value = clampf(current, 0.0, maximum)
+		_agua_barra_maxima = maximum
+		_agua_barra_objetivo = clampf(current, 0.0, maximum)
+		if _agua_barra_objetivo <= 0.0:
+			_agua_barra_visual = 0.0
 
 func actualizar_estado_recarga(activa: bool) -> void:
 	if _recarga_activa == activa:
@@ -357,16 +497,13 @@ func actualizar_estado_recarga(activa: bool) -> void:
 		water_bar, "modulate", _color_barra_agua_original, duracion_pulso_barra_agua * 0.5
 	).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
+func actualizar_estado_bombeo(activo: bool, fuera_de_alcance: bool) -> void:
+	_bombeo_continuo_activo = activo
+	_manguera_fuera_alcance = fuera_de_alcance and not activo
+
 func notify_refilling(_current: float, _max_w: float) -> void:
 	if ultima_clave_dialogo_hartman != "recargando":
 		_decir_hartman("recargando")
-
-func get_ascii_bar(pct: int) -> String:
-	var filled = pct / 10
-	var bar = ""
-	for i in range(10):
-		bar += "■" if i < filled else "□"
-	return bar
 
 func set_hartman_dialogue(text: String, portrait_state: String = "normal") -> void:
 	ultima_clave_dialogo_hartman = ""
@@ -513,19 +650,21 @@ func _on_manager_incendio_controlado() -> void:
 func _on_manager_incendio_descontrolado() -> void:
 	if is_fire_defeated or is_mission_failed:
 		return
-	is_mission_failed = true
-	_decir_hartman("incendio_descontrolado", "angry")
-	if obj_checklist:
-		obj_checklist.text = tr("HUD_MISSION_FAILED")
-		_mostrar_resumen_objetivos_criticos(
-			FireGridServer.obtener_resumen_objetivos_criticos(),
-			FireGridServer.obtener_puntaje_objetivos(),
-			FireGridServer.obtener_bono_objetivos()
-		)
+	_decir_hartman("incendio_en_expansion", "angry")
 
 func _completar_mision_incendio() -> void:
 	if is_fire_defeated or is_mission_failed:
 		return
+	if is_instance_valid(FireGridServer) and FireGridServer.activa:
+		var focos_ardiendo: int = FireGridServer.obtener_cantidad_ardiendo()
+		if focos_ardiendo > 0:
+			fires_remaining = focos_ardiendo
+			initial_fire_count = maxi(
+				initial_fire_count,
+				FireGridServer.obtener_total_ignitado()
+			)
+			_actualizar_contador_fuego()
+			return
 	is_fire_defeated = true
 	post_mission_timer = 0.0
 	incendio_controlado.emit()
@@ -536,6 +675,18 @@ func _completar_mision_incendio() -> void:
 			FireGridServer.obtener_resumen_objetivos_criticos(),
 			FireGridServer.obtener_puntaje_objetivos(),
 			FireGridServer.obtener_bono_objetivos()
+		)
+	_actualizar_guia_regreso_base()
+
+func _al_finalizar_mision(victoria: bool, motivo: String) -> void:
+	if victoria:
+		return
+	is_mission_failed = true
+	if obj_checklist:
+		obj_checklist.text = (
+			tr("HUD_MISSION_TIME_EXPIRED")
+			if motivo == "tiempo_agotado"
+			else tr("HUD_MISSION_FAILED")
 		)
 
 func notify_speed_boost(speed: float) -> void:
@@ -581,7 +732,7 @@ func _actualizar_contador_fuego() -> void:
 	)
 
 func notify_successful_landing() -> void:
-	if drone_landed:
+	if drone_landed or not is_fire_defeated:
 		return
 	drone_landed = true
 	AjustesAyuda.completar_primera_mision()
@@ -590,6 +741,7 @@ func notify_successful_landing() -> void:
 		obj_checklist.text = tr("HUD_MISSION_LANDED")
 		if not _texto_resumen_objetivos.is_empty():
 			obj_checklist.text += "\n" + _texto_resumen_objetivos
+	MissionResults.finalizar_mision(true, "aterrizaje_exitoso")
 
 func actualizar_punteria(info: Dictionary, camara: Camera3D, nivel_ayuda: int) -> void:
 	if (
@@ -603,26 +755,28 @@ func actualizar_punteria(info: Dictionary, camara: Camera3D, nivel_ayuda: int) -
 	):
 		return
 	var ayuda_activa := nivel_ayuda != AjustesAyuda.AYUDA_NINGUNA
-	capa_punteria.visible = ayuda_activa
+	var reticula_bombeo: bool = _bombeo_continuo_activo
+	capa_punteria.visible = ayuda_activa or reticula_bombeo
 	alcance_chorro_label.visible = (
 		nivel_ayuda == AjustesAyuda.AYUDA_ALTA
 		and info.get("estado", "SIN_OBJETIVO") == "FUERA_DE_ALCANCE"
 	)
 	flecha_punteria.visible = false
-	if not ayuda_activa:
+	if not ayuda_activa and not reticula_bombeo:
 		return
 
 	var estado := str(info.get("estado", "SIN_OBJETIVO"))
 	var distancia := float(info.get("distancia", 0.0))
-	var buena_posicion: bool = (
+	var buena_posicion: bool = reticula_bombeo or (
 		estado == "EN_BLANCO"
 		and bool(info.get("dentro_del_chorro", false))
 		and float(info.get("agua_actual", 0.0)) > 0.0
 	)
 	var color_punteria: Color = Color("#ff584f")
 	if buena_posicion:
-		color_punteria = Color(0.2, 0.7, 1.0)
+		color_punteria = Color("#22E5F0")
 	reticula_punteria.add_theme_color_override("font_color", color_punteria)
+	reticula_punteria.text = "[ + ]" if reticula_bombeo else "+"
 	punto_impacto_punteria.color = color_punteria
 
 	var tamano_vista := get_viewport().get_visible_rect().size
@@ -785,6 +939,8 @@ func _exit_tree() -> void:
 		NetworkManager.evento_tactico_recibido.disconnect(_al_recibir_evento_tactico)
 	if NetworkManager.marcador_final_recibido.is_connected(_mostrar_marcador_final):
 		NetworkManager.marcador_final_recibido.disconnect(_mostrar_marcador_final)
+	if MissionResults.mision_finalizada.is_connected(_al_finalizar_mision):
+		MissionResults.mision_finalizada.disconnect(_al_finalizar_mision)
 	if is_instance_valid(fire_manager):
 		if fire_manager.has_signal("fuegos_actualizados") and fire_manager.is_connected(
 			"fuegos_actualizados", _on_fuegos_actualizados
@@ -818,6 +974,8 @@ func _exit_tree() -> void:
 	_etiquetas_aliados.clear()
 	_filas_escuadron.clear()
 	_dron_local_objetivo = null
+	_helipuerto_base = null
+	_indicador_regreso_base = null
 	fire_manager = null
 	_menu_pausa = null
 
@@ -828,6 +986,64 @@ func registrar_dron_local(dron: Node3D) -> void:
 func desregistrar_dron_local(dron: Node3D) -> void:
 	if _dron_local_objetivo == dron:
 		_dron_local_objetivo = null
+
+func _crear_indicador_regreso_base() -> void:
+	_indicador_regreso_base = Label.new()
+	_indicador_regreso_base.name = "IndicadorRegresoBase"
+	_indicador_regreso_base.anchor_left = 0.5
+	_indicador_regreso_base.anchor_right = 0.5
+	_indicador_regreso_base.offset_left = -330.0
+	_indicador_regreso_base.offset_top = 92.0
+	_indicador_regreso_base.offset_right = 330.0
+	_indicador_regreso_base.offset_bottom = 126.0
+	_indicador_regreso_base.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_indicador_regreso_base.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_indicador_regreso_base.add_theme_font_size_override("font_size", 20)
+	_indicador_regreso_base.add_theme_color_override("font_color", Color("#ffe45b"))
+	_indicador_regreso_base.add_theme_color_override("font_outline_color", Color.BLACK)
+	_indicador_regreso_base.add_theme_constant_override("outline_size", 5)
+	_indicador_regreso_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_indicador_regreso_base.visible = false
+	add_child(_indicador_regreso_base)
+
+func _actualizar_guia_regreso_base() -> void:
+	if not is_instance_valid(_indicador_regreso_base):
+		return
+	_indicador_regreso_base.visible = is_fire_defeated and not drone_landed
+	if not _indicador_regreso_base.visible:
+		return
+	if not is_instance_valid(_helipuerto_base):
+		_helipuerto_base = get_tree().get_first_node_in_group("base_helipad") as Node3D
+	if (
+		not is_instance_valid(_helipuerto_base)
+		or not is_instance_valid(_dron_local_objetivo)
+	):
+		_indicador_regreso_base.text = "OBJETIVO: REGRESAR Y ATERRIZAR EN EL HELIPUERTO DE LA BASE"
+		return
+	var hacia_base: Vector3 = (
+		_helipuerto_base.global_position - _dron_local_objetivo.global_position
+	)
+	var direccion_horizontal: Vector2 = Vector2(hacia_base.x, hacia_base.z)
+	var distancia_base: float = direccion_horizontal.length()
+	var frente_dron: Vector2 = Vector2(
+		-_dron_local_objetivo.global_transform.basis.z.x,
+		-_dron_local_objetivo.global_transform.basis.z.z
+	).normalized()
+	var indice_flecha: int = 0
+	if direccion_horizontal.length_squared() > 0.001 and frente_dron.length_squared() > 0.001:
+		var producto_cruzado: float = (
+			frente_dron.x * direccion_horizontal.y
+			- frente_dron.y * direccion_horizontal.x
+		)
+		var angulo: float = atan2(
+			producto_cruzado,
+			frente_dron.dot(direccion_horizontal)
+		)
+		indice_flecha = posmod(roundi(angulo / (PI / 4.0)), FLECHAS_BASE.size())
+	_indicador_regreso_base.text = "%s REGRESAR Y ATERRIZAR EN EL HELIPUERTO  •  %d M" % [
+		FLECHAS_BASE[indice_flecha],
+		roundi(distancia_base),
+	]
 
 func _al_objetivo_critico_amenazado(objetivo: Resource) -> void:
 	_registrar_evento("%s en peligro" % str(objetivo.get("nombre")))
@@ -997,7 +1213,7 @@ func _crear_interfaz_cooperativa() -> void:
 		minimapa.name = "MinimapaFireGrid"
 		minimapa.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		radar.add_child(minimapa)
-		for nombre_icono in ["FirePoint", "DroneIcon", "WaterIcon"]:
+		for nombre_icono in ["FirePoint", "DroneIcon", "BaseIcon", "WaterIcon"]:
 			var icono: CanvasItem = radar.get_node_or_null(nombre_icono) as CanvasItem
 			if is_instance_valid(icono):
 				icono.visible = false
@@ -1492,28 +1708,19 @@ func _crear_indicador_viento() -> void:
 	if not is_instance_valid(panel_meteorologia):
 		push_error("No se encontró el panel de meteorología para el indicador de viento.")
 		return
-	indicador_viento = PanelContainer.new()
+	indicador_viento = VBoxContainer.new()
 	indicador_viento.name = "IndicadorViento"
 	indicador_viento.position = Vector2(8.0, 146.0)
 	indicador_viento.size = Vector2(224.0, 56.0)
 	indicador_viento.custom_minimum_size = Vector2(224.0, 56.0)
-	var estilo: StyleBoxFlat = StyleBoxFlat.new()
-	estilo.bg_color = Color(0.05, 0.08, 0.12, 0.82)
-	estilo.border_color = Color(0.14, 0.45, 0.62, 0.85)
-	estilo.set_border_width_all(1)
-	estilo.set_content_margin_all(4.0)
-	indicador_viento.add_theme_stylebox_override("panel", estilo)
+	indicador_viento.add_theme_constant_override("separation", 0)
 	panel_meteorologia.add_child(indicador_viento)
 
-	var contenido: VBoxContainer = VBoxContainer.new()
-	contenido.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	contenido.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	contenido.add_theme_constant_override("separation", 0)
-	indicador_viento.add_child(contenido)
 	var fila: HBoxContainer = HBoxContainer.new()
 	fila.alignment = BoxContainer.ALIGNMENT_CENTER
+	fila.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fila.add_theme_constant_override("separation", 6)
-	contenido.add_child(fila)
+	indicador_viento.add_child(fila)
 	flecha_viento = Label.new()
 	flecha_viento.text = "↑"
 	flecha_viento.custom_minimum_size = Vector2(28.0, 26.0)
@@ -1532,8 +1739,10 @@ func _crear_indicador_viento() -> void:
 	aviso_viento.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	aviso_viento.add_theme_font_size_override("font_size", 9)
 	aviso_viento.add_theme_color_override("font_color", Color("#ffd34d"))
+	aviso_viento.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	aviso_viento.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	aviso_viento.visible = false
-	contenido.add_child(aviso_viento)
+	indicador_viento.add_child(aviso_viento)
 
 func _crear_vision_termica() -> void:
 	_capa_vision_termica = ColorRect.new()
@@ -1654,17 +1863,37 @@ func _punto_cardinal(direccion: Vector2) -> String:
 	var puntos: Array[String] = ["E", "NE", "N", "NO", "O", "SO", "S", "SE"]
 	return puntos[indice]
 
+func actualizar_clima_real(datos: Dictionary, usar_viento_real: bool) -> void:
+	var temperatura: Variant = datos.get("temperature", _temperatura_clima)
+	var humedad: Variant = datos.get("humidity", _humedad_clima)
+	var velocidad: Variant = datos.get("wind_speed_kmh", _velocidad_clima_kmh)
+	var direccion: Variant = datos.get("wind_direction_cardinal", _direccion_clima)
+	if typeof(temperatura) == TYPE_INT or typeof(temperatura) == TYPE_FLOAT:
+		_temperatura_clima = float(temperatura)
+	if typeof(humedad) == TYPE_INT or typeof(humedad) == TYPE_FLOAT:
+		_humedad_clima = clampi(int(humedad), 0, 100)
+	if typeof(velocidad) == TYPE_INT or typeof(velocidad) == TYPE_FLOAT:
+		_velocidad_clima_kmh = maxf(float(velocidad), 0.0)
+	if direccion is String:
+		_direccion_clima = direccion
+	_clima_real_en_uso = usar_viento_real
+	_actualizar_meteorologia()
+
 func _actualizar_meteorologia() -> void:
 	if not is_instance_valid(detalles_meteorologia):
 		return
 	var velocidad_mostrada := _aviso_viento_velocidad if _aviso_viento_segundos > 0.0 else _viento_velocidad
 	var direccion_mostrada := _aviso_viento_direccion if _aviso_viento_segundos > 0.0 else _viento_direccion
-	var velocidad_rafaga := _aviso_viento_velocidad if _aviso_viento_segundos > 0.0 else _viento_velocidad
+	var velocidad_kmh: float = _velocidad_clima_kmh if _clima_real_en_uso else velocidad_mostrada * 3.6
+	var direccion_cardinal: String = (
+		_direccion_clima if _clima_real_en_uso else _punto_cardinal(direccion_mostrada)
+	)
 	detalles_meteorologia.text = (
 		tr("HUD_WEATHER_DETAILS")
 		% [
-			roundi(velocidad_mostrada * 3.6),
-			_punto_cardinal(direccion_mostrada),
-			roundi(velocidad_rafaga * 3.6),
+			_temperatura_clima,
+			_humedad_clima,
+			roundi(velocidad_kmh),
+			direccion_cardinal,
 		]
 	)

@@ -127,21 +127,20 @@ HUD_REFILLING,"💧 SOBRE LA LAGUNA
 Carga: %d / %d L","💧 OVER WATER SOURCE
 HOLD [E] TO REFILL
 Load: %d / %d L"
-HUD_WATER_HEALTH,"💧 AGUA: %d / %d L
-   [%s]
-🛡 CASCO: %d%%","💧 WATER: %d / %d L
-   [%s]
+HUD_PUMPING_CONTINUOUS,"BOMBEO CONTINUO ACTIVO (CONECTADO AL RÍO)","CONTINUOUS PUMP ACTIVE (CONNECTED TO RIVER)"
+HUD_HOSE_OUT_OF_RANGE,"MANGUERA FUERA DE ALCANCE DEL AGUA","HOSE OUT OF WATER RANGE"
+HUD_WATER_HEALTH,"💧 AGUA: %d/%d L
+🛡 CASCO: %d%%","💧 WATER: %d/%d L
 🛡 HULL: %d%%"
 HUD_MISSION_FAILED,"✖ Incendio fuera de control
 ✖ Misión fallida","✖ Fire out of control
 ✖ Mission failed"
-HUD_MISSION_CONTROLLED,"✔ Reconocimiento aéreo
-✔ Recarga de agua
-✔ Sofocar todos los focos
-☐ Aterrizar en helipuerto militar","✔ Aerial reconnaissance
-✔ Refill water
-✔ Extinguish all fires
-☐ Land at the military helipad"
+HUD_MISSION_TIME_EXPIRED,"✖ Tiempo agotado
+✖ Misión fallida","✖ Time expired
+✖ Mission failed"
+HUD_MISSION_CONTROLLED,"✔ Sofocar todos los focos
+☐ Regresar y aterrizar en el helipuerto de la base","✔ Extinguish all fires
+☐ Return and land at the base helipad"
 HUD_SPEED_BOOST,"VELOCIDAD +  |  %.1f m/s","SPEED +  |  %.1f m/s"
 HUD_FIRE_UNCONTROLLED,DESCONTROLADO,UNCONTROLLED
 HUD_FIRE_CONTROLLED,CONTROLADO,CONTROLLED
@@ -194,23 +193,21 @@ ROLE_SCOUT,Explorador,Scout
 HUD_TACTIC_WIND_CHANGE,"TÁCTICO · VIENTO CAMBIA EN %d s → %s","TACTICIAN · WIND CHANGES IN %d s → %s"
 HUD_TACTIC_CURRENT_WIND,"TÁCTICO · VIENTO ACTUAL %s","TACTICIAN · CURRENT WIND %s"
 HUD_WIND_SPEED,"%d km/h  %s","%d km/h  %s"
-HUD_WEATHER_DETAILS,"Temp.:      34 °C
-Humedad:    26 %%
+HUD_WEATHER_DETAILS,"Temp.:      %0.1f °C
+Humedad:    %d %%
 Viento:     %d km/h
 Dirección:  %s
-Ráfagas:    %d km/h
 Visibilidad: 5 km
 Combustible: BAJA
-Pendiente:  8 %%","Temp.:      34 °C
-Humidity:   26 %%
+Pendiente:  8 %%","Temp.:      %0.1f °C
+Humidity:   %d %%
 Wind:       %d km/h
 Direction:  %s
-Gusts:      %d km/h
 Visibility: 5 km
 Fuel:       LOW
 Slope:      8 %%"
 HUD_TARGET_MARKER,"OBJETIVO: %s","TARGET: %s"
-HUD_FIREGRID_LEGEND,"Verde sano · Rojo fuego · Gris quemado · Azul mojado","Healthy green · Burning red · Burned gray · Wet blue"
+HUD_FIREGRID_LEGEND,"Terreno: bosque · pasto · casas\nRojo=fuego · iconos=base, dron y agua","Terrain: forest · grass · houses\nRed=fire · icons=base, drone, water"
 TUTORIAL_MOVE_TITLE,"MOVER EL DRON","MOVE THE DRONE"
 TUTORIAL_MOVE_TEXT,"Usa W, A, S y D para desplazarte. El ratón orienta la cámara.","Use W, A, S, and D to move. The mouse turns the camera."
 TUTORIAL_ALTITUDE_TITLE,"SUBIR Y BAJAR","ASCEND AND DESCEND"
@@ -230,13 +227,25 @@ RESULT_RETRY,REINTENTAR,RETRY
 RESULT_MENU,MENÚ,MENU
 RESULT_COMPLETED,"MISIÓN COMPLETADA","MISSION COMPLETED"
 RESULT_FAILED,"MISIÓN FALLIDA","MISSION FAILED"
+RESULT_TIME_EXPIRED,"TIEMPO AGOTADO — MISIÓN FALLIDA","TIME EXPIRED — MISSION FAILED"
 RESULT_TIME,"Tiempo: %s","Time: %s"
 RESULT_SAVED_SURFACE,"Superficie salvada: %.1f%%","Saved surface: %.1f%%"
+RESULT_FOREST_CELLS_SAVED,"Bosque conservado: %d / %d celdas · afectado: %.1f%%","Forest preserved: %d / %d cells · affected: %.1f%%"
+RESULT_FOREST_CELL_NOTE,"Cada celda representa 2 × 2 m (4 m²); no es un conteo de árboles individuales.","Each cell represents 2 × 2 m (4 m²); this is not a count of individual trees."
+RESULT_WATER_EXTINGUISHED_CELLS,"Extinciones confirmadas con agua (equipo): %d celdas","Water-confirmed team extinguishes: %d cells"
+RESULT_DRONE_INTEGRITY,"Integridad del dron: %.1f%%","Drone integrity: %.1f%%"
 RESULT_CRITICAL_OBJECTIVES,"Objetivos críticos: %d / %d","Critical objectives: %d / %d"
 RESULT_WASTED_WATER,"Agua desperdiciada: %.1f s","Water wasted: %.1f s"
+RESULT_HARTMAN_VERDICT,"Veredicto del Sgto. Hartman: %s","Sgt. Hartman's verdict: %s"
+RESULT_VERDICT_PERFECT,"Operación ejemplar. Bosque protegido y aeronave intacta.","Textbook operation. Forest protected and aircraft intact."
+RESULT_VERDICT_GOOD,"Buen trabajo; pérdidas dentro de lo aceptable.","Good work; losses within acceptable limits."
+RESULT_VERDICT_LIMITED,"Incendio controlado, pero hubo pérdidas o daños importantes.","Fire contained, but significant losses or damage occurred."
+RESULT_VERDICT_FAILED,"El incendio superó la respuesta. Operación fallida.","The fire overwhelmed the response. Operation failed."
+RESULT_VERDICT_TIMEOUT,"Se agotó el tiempo. Regrese a entrenar, piloto.","Time expired. Return to training, pilot."
 RESULT_RECORD_LOAD_FAILED,"No se pudo cargar el récord.","Could not load the record."
 RESULT_NEW_RECORD,"Récord nuevo: %.1f%%","New record: %.1f%%"
-RESULT_BEST_SCORE,"Mejor: %d estrellas · %.1f%%","Best: %d stars · %.1f%%"
+RESULT_BEST_SCORE,"Mejor: %s estrellas · %.1f%%","Best: %s stars · %.1f%%"
+RESULT_PILOT_POINTS,"Puntos ganados: %d · Total acumulado: %d","Points earned: %d · Cumulative total: %d"
 PAUSE_TITLE,PAUSA,PAUSED
 PAUSE_RESUME,CONTINUAR,RESUME
 PAUSE_MAIN_MENU,"MENÚ PRINCIPAL","MAIN MENU"
@@ -513,6 +522,7 @@ MENU_COMMAND_CENTER,"CENTRO DE OPERACIONES","OPERATIONS CENTER"
 MENU_NAV_DEPLOY,"Desplegar","Deploy"
 MENU_NAV_MULTIPLAYER,"Multijugador","Multiplayer"
 MENU_NAV_HANGAR,"Hangar","Hangar"
+MENU_NAV_HANGAR360,"HANGAR (360°)","HANGAR (360°)"
 MENU_NAV_TRAINING,"Entrenamiento","Training"
 MENU_NAV_LABORATORY,"Laboratorio","Laboratory"
 MENU_NAV_SETTINGS,"Ajustes","Settings"
@@ -541,6 +551,7 @@ MENU_DIFFICULTY_HARD,"Alta","Hard"
 MENU_WIND_CALM,"Calmo","Calm"
 MENU_WIND_STANDARD,"Pronóstico","Forecast"
 MENU_WIND_STRONG,"Intenso","Strong"
+MENU_WIND_REAL_YACUIBA,"Clima Real (Yacuiba)","Live Weather (Yacuiba)"
 MENU_TAKEOFF,"DESPEGAR","TAKE OFF"
 MENU_WIND_VALUE,"%.1f m/s previsto","%.1f m/s forecast"
 MENU_WIND_CURRENT,"%.1f m/s actual","%.1f m/s current"
@@ -555,10 +566,56 @@ HANGAR_ROLE_EXPLORADOR,"Explorador","Scout"
 HANGAR_ROLE_EXPLORADOR_DESCRIPTION,"Rápido y ágil; detecta focos y llega primero a zonas aisladas.","Fast and agile; spots fire fronts and reaches isolated areas first."
 HANGAR_ROLE_TACTICO,"Táctico","Tactician"
 HANGAR_ROLE_TACTICO_DESCRIPTION,"Apoya a la escuadrilla y facilita la coordinación en el frente.","Supports the squadron and improves coordination at the fire line."
+HANGAR_PILOT_POINTS,"Puntos de piloto: %d","Pilot points: %d"
+HANGAR_DRONE_CATALOG_TITLE,"Catálogo de drones bomberos","Firefighting drone catalog"
+HANGAR_DRONE_STATS,"Tanque: %.0f L · Velocidad: %.0f km/h · Manguera: %.0f m","Tank: %.0f L · Speed: %.0f km/h · Hose: %.0f m"
+HANGAR_DRONE_UNLOCK,"Desbloqueo: %d puntos","Unlock: %d points"
+HANGAR_DRONE_EQUIPPED,"EQUIPADO","EQUIPPED"
+HANGAR_DRONE_EQUIP,"EQUIPAR","EQUIP"
+HANGAR_DRONE_LOCKED,"BLOQUEADO","LOCKED"
+HANGAR_DRONE_NOTE,"El dron equipado modifica tanque, velocidad y manguera en misiones individuales. En multijugador se conservan los perfiles de rol existentes.","The equipped drone changes tank, speed, and hose in solo missions. Multiplayer keeps the existing role profiles."
+DRONE_DJI_T40F_NAME,"DJI Agras T40-F","DJI Agras T40-F"
+DRONE_DJI_T40F_DESCRIPTION,"Dron ágil de respuesta rápida con succión retráctil para operaciones cercanas.","Agile rapid-response drone with a retractable intake for close operations."
+DRONE_EHANG_216F_NAME,"EHang 216F Fire","EHang 216F Fire"
+DRONE_EHANG_216F_DESCRIPTION,"Plataforma de gran capacidad con manguera reforzada y boquilla direccional.","High-capacity platform with a reinforced hose and directional nozzle."
+DRONE_WALKERA_V1100_NAME,"Walkera Zhihang V1100","Walkera Zhihang V1100"
+DRONE_WALKERA_V1100_DESCRIPTION,"Línea industrial larga para bombeo continuo a gran alcance.","Long industrial line for continuous pumping at extended range."
+DRONE_GUOFEI_X1200_NAME,"Guofei Heavy X1200","Guofei Heavy X1200"
+DRONE_GUOFEI_X1200_DESCRIPTION,"Doble línea pesada de alto caudal, diseñada para resistir mejor el viento.","Heavy dual high-flow line designed for greater wind resistance."
+HANGAR360_TITLE,"HANGAR // FLOTA 360°","HANGAR // 360° DRONE FLEET"
+HANGAR360_DRAG_HINT,"Arrastra para orbitar · rueda para acercar o alejar","Drag to orbit · scroll to zoom"
+HANGAR360_POINTS,"%s PUNTOS DE PILOTO","%s PILOT POINTS"
+HANGAR360_BACK,"VOLVER AL MENÚ","BACK TO MENU"
+HANGAR360_PREVIOUS,"◀ ANTERIOR","◀ PREVIOUS"
+HANGAR360_NEXT,"SIGUIENTE ▶","NEXT ▶"
+HANGAR360_INDEX,"%d / %d","%d / %d"
+HANGAR360_TANK,"TANQUE · %.0f L","TANK · %.0f L"
+HANGAR360_SPEED,"VELOCIDAD · %.0f km/h","SPEED · %.0f km/h"
+HANGAR360_HOSE,"MANGUERA · %.0f m","HOSE · %.0f m"
+HANGAR360_DEPLOY_HOSE,"DESPLEGAR MANGUERA COMPLETA (%d m)","DEPLOY FULL HOSE (%d m)"
+HANGAR360_RETRACT_HOSE,"RECOGER MANGUERA","RETRACT HOSE"
+HANGAR360_EQUIP,"EQUIPAR DRON","EQUIP DRONE"
+HANGAR360_EQUIPPED,"EQUIPADO","EQUIPPED"
+HANGAR360_CURRENTLY_EQUIPPED,"MODELO EQUIPADO","CURRENTLY EQUIPPED"
+HANGAR360_UNLOCKED,"MODELO DESBLOQUEADO","MODEL UNLOCKED"
+HANGAR360_LOCKED,"🔒 BLOQUEADO — REQUIERE %s PTS · FALTAN %s PTS","🔒 LOCKED — REQUIRES %s PTS · %s PTS TO GO"
+HANGAR360_LOCKED_BUTTON,"DRON BLOQUEADO","DRONE LOCKED"
+MENU_TIP_HANGAR_360,"Inspecciona la flota en 3D, despliega las mangueras y equipa modelos desbloqueados.","Inspect the 3D fleet, deploy the hoses, and equip unlocked models."
 MENU_ROLE_WATER,"Agua: %d L","Water: %d L"
 MENU_ROLE_SPEED,"Velocidad máxima: %.0f m/s","Top speed: %.0f m/s"
 MENU_ROLE_RANGE,"Alcance del chorro: %.0f m","Spray range: %.0f m"
 LAB_DESCRIPTION,"Ejecuta el benchmark de FireGrid y consulta las gráficas de rendimiento del proyecto.","Run the FireGrid benchmark and inspect the project's performance charts."
+LOADING_TITLE,"CARGANDO…","LOADING…"
+LOADING_ERROR,"No se pudo completar la carga. Regresando…","The scene could not be loaded. Returning…"
+CARGA_TIP_1,"Hartman: suelta el agua sobre el fuego, no sobre el humo. El humo no se apaga.","Hartman: drop water on the fire, not the smoke. Smoke does not put out fires."
+CARGA_TIP_2,"Hartman: mide la altura antes de descargar; un chorro bien dirigido vale más que agua desperdiciada.","Hartman: check your altitude before spraying; a well-aimed stream beats wasted water."
+CARGA_TIP_3,"Hartman: vigila el viento y ataca desde una posición segura. No vueles a ciegas hacia las llamas.","Hartman: watch the wind and approach from a safe position. Do not fly blind into flames."
+CARGA_TIP_4,"Hartman: si el tanque está bajo, localiza el punto de recarga antes de quedarte sin agua.","Hartman: when your tank runs low, find the refill point before you run dry."
+CARGA_TIP_5,"Hartman: protege los objetivos críticos y vuelve a la base para aterrizar. Una misión no termina en el aire.","Hartman: protect critical targets and return to base to land. A mission does not end in midair."
+LOADING_BRAND_DRONE,"DRONE GUARDIAN","DRONE GUARDIAN"
+LOADING_BRAND_FIREOPS,"FIRE OPS","FIRE OPS"
+LOADING_MISSION,"CARGANDO MISIÓN… %s","LOADING MISSION… %s"
+LOADING_MISSION_UNKNOWN,"OPERACIÓN","OPERATION"
 LAB_GRAPH_SPEEDUP,"Aceleración paralela","Parallel speedup"
 LAB_GRAPH_EFFICIENCY,"Eficiencia paralela","Parallel efficiency"
 LAB_GRAPH_TIME_THREADS,"Tiempo por cantidad de hilos","Runtime by thread count"
@@ -567,3 +624,5 @@ MENU_TIP_DEPLOY,"Revise el terreno, el viento y la dificultad antes de despegar.
 MENU_TIP_HANGAR,"Compare agua, velocidad y alcance para elegir el rol adecuado.","Compare water, speed, and range to choose the right role."
 MENU_TIP_TRAINING,"Practique los mandos y procedimientos antes de una operación.","Practice controls and procedures before an operation."
 MENU_TIP_LABORATORY,"Mida el rendimiento y revise las gráficas de la simulación.","Measure performance and inspect the simulation charts."
+SPLASH_PRESS_START,"PRESIONA CUALQUIER TECLA O HAZ CLIC PARA INICIAR","PRESS ANY KEY OR CLICK TO START"
+SPLASH_STARTING,"INICIANDO OPERACIONES...","STARTING OPERATIONS..."

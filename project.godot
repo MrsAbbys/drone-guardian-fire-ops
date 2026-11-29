@@ -17,7 +17,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 config/name="DRONE GUARDIAN: FIRE OPS (4.7)"
 config/description="Tactical Wildfire Simulator - Serrania del Aguarague"
 config/version="1.0.0"
-run/main_scene="res://scenes/menus/main_menu.tscn"
+run/main_scene="res://scenes/menus/portada_inicial.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [audio]
@@ -31,9 +31,11 @@ InputConfig="*res://scripts/autoload/input_config.gd"
 LocalizationManager="*res://scripts/autoload/localization_manager.gd"
 GraphicsSettings="*res://scripts/autoload/graphics_settings.gd"
 MissionLaunchOptions="*res://scripts/autoload/mission_launch_options.gd"
+ProgresoPiloto="*res://scripts/autoload/progreso_piloto.gd"
 FirePool="*res://scripts/autoload/fire_pool.gd"
 FireGridServer="*res://scripts/sim/fire_grid_server.gd"
 NetworkManager="*res://scripts/network/network_manager.gd"
+CargadorEscenas="*res://scripts/autoload/cargador_escenas.gd"
 AudioManager="*res://scripts/autoload/audio_manager.gd"
 MissionResults="*res://scripts/autoload/mission_results.gd"
 TutorialManager="*res://scripts/autoload/tutorial_manager.gd"

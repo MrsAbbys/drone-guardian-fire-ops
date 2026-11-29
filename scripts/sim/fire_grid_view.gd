@@ -13,7 +13,6 @@ var _visuales_por_celda: Dictionary = {}
 var _arboles_por_celda: Dictionary = {}
 var _estados_por_celda: PackedByteArray = PackedByteArray()
 var _temporizador: Timer
-var _fuego_central: Node3D
 
 func configurar(arboles: Array[Node3D]) -> void:
 	arboles_iniciales = arboles
@@ -21,7 +20,6 @@ func configurar(arboles: Array[Node3D]) -> void:
 func _ready() -> void:
 	FireGridServer.celdas_modificadas.connect(_al_modificarse_celdas)
 	FireGridServer.estado_inicial.connect(_al_recibir_estado_inicial)
-	_fuego_central = get_tree().root.find_child("WildfireZone", true, false) as Node3D
 	_temporizador = Timer.new()
 	_temporizador.name = "TemporizadorVisualFireGrid"
 	_temporizador.wait_time = INTERVALO_RECONCILIACION
@@ -44,7 +42,6 @@ func _exit_tree() -> void:
 	_visuales_por_celda.clear()
 	_arboles_por_celda.clear()
 	arboles_iniciales.clear()
-	_fuego_central = null
 	_temporizador = null
 
 func olvidar_visual_fuego(visual: Node3D) -> void:
@@ -58,7 +55,6 @@ func olvidar_visual_fuego(visual: Node3D) -> void:
 
 func _al_recibir_estado_inicial(_datos: PackedByteArray) -> void:
 	_reconstruir_mapa_arboles()
-	_actualizar_efecto_central()
 	_reconciliar_visuales()
 
 func _reconstruir_mapa_arboles() -> void:
@@ -92,20 +88,16 @@ func _al_modificarse_celdas(deltas: Array) -> void:
 		_actualizar_estado_arbol(indice, estado)
 		if estado == ESTADO_SANO or estado == ESTADO_QUEMADO or estado == ESTADO_MOJADO:
 			_liberar_visual(indice)
-	_actualizar_efecto_central()
 
 func _reconciliar_visuales() -> void:
 	if not FireGridServer.activa:
 		return
-	_actualizar_efecto_central()
 	var camara := get_viewport().get_camera_3d()
 	if not is_instance_valid(camara):
 		return
 	var celdas_ardiendo := FireGridServer.obtener_celdas_ardiendo()
 	var estados := FireGridServer.obtener_estado_celdas()
 	var alturas := FireGridServer.obtener_alturas()
-	var origen := FireGridServer.obtener_origen()
-	var tamano := FireGridServer.obtener_tamano_celdas()
 	var viento := FireGridServer.obtener_viento()
 	var viento_visual := Vector3(viento.x, 0.0, viento.y)
 	var candidatas: Array[Dictionary] = []
@@ -130,12 +122,11 @@ func _reconciliar_visuales() -> void:
 			continue
 		if indice >= estados.size() or estados[indice] != ESTADO_ARDIENDO:
 			continue
-		var celda := Vector2i(indice % tamano.x, floori(float(indice) / float(tamano.x)))
-		var posicion := Vector3(
-			origen.x + (float(celda.x) + 0.5) * CELDA_METROS,
-			alturas[indice],
-			origen.y + (float(celda.y) + 0.5) * CELDA_METROS
-		)
+		var arbol_variant: Variant = _arboles_por_celda.get(indice)
+		if not is_instance_valid(arbol_variant) or not arbol_variant is Node3D:
+			continue
+		var arbol: Node3D = arbol_variant as Node3D
+		var posicion: Vector3 = arbol.global_position
 		var distancia_cuadrada := camara.global_position.distance_squared_to(posicion)
 		var es_foco := FireGridServer.es_celda_arbol_foco(indice)
 		if (
@@ -182,21 +173,6 @@ func _distancia_visual_mas_lejana(camara: Camera3D) -> float:
 			camara.global_position.distance_squared_to(visual.global_position)
 		)
 	return distancia_maxima
-
-func _actualizar_efecto_central() -> void:
-	if not is_instance_valid(_fuego_central) or not FireGridServer.activa:
-		return
-	var hay_fuego := FireGridServer.obtener_cantidad_ardiendo() > 0
-	var extinguiendo := bool(_fuego_central.get("extinguishing"))
-	if hay_fuego and extinguiendo:
-		var viento := FireGridServer.obtener_viento()
-		_fuego_central.call(
-			"reset",
-			_fuego_central.global_position,
-			Vector3(viento.x, 0.0, viento.y)
-		)
-	elif not hay_fuego and not extinguiendo:
-		_fuego_central.call("extinguish")
 
 func _liberar_visual(indice: int) -> void:
 	if not _visuales_por_celda.has(indice):

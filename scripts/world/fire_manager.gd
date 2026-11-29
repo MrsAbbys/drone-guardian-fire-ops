@@ -71,5 +71,4 @@ func _actualizar_conteos() -> void:
 		incendio_controlado.emit()
 
 func _al_descontrolarse() -> void:
-	FireGridServer.finalizar_objetivos_criticos()
 	incendio_descontrolado.emit()

@@ -30,8 +30,8 @@ const PERFILES: Dictionary = {
 		"msaa_3d": Viewport.MSAA_DISABLED,
 		"scaling_3d_scale": 0.85,
 		"visibility_range_end": 400.0,
-		"max_fire_effects": 120,
-		"max_particles_per_fire": 90,
+		"max_fire_effects": 80,
+		"max_particles_per_fire": 60,
 	},
 	Calidad.ALTO: {
 		"fog_depth_end": 100.0,

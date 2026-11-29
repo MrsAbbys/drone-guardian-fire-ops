@@ -2,6 +2,8 @@ extends Control
 
 const MENU_THEME: Theme = preload("res://assets/ui/menu_theme.tres")
 const SCRIPT_BENCHMARK_RUNNER: Script = preload("res://scripts/tools/fire_grid_benchmark_runner.gd")
+const CATALOGO_DRONES = preload("res://scripts/data/catalogo_drones.gd")
+const RUTA_HANGAR_DRONES: String = "res://scenes/menus/hangar_drones.tscn"
 const RUTA_MAIN_COLUMN := "FrontUILayer/MainPanel/ContentMargin/MainColumn"
 const RUTA_WORKSPACE := RUTA_MAIN_COLUMN + "/MainArea/Workspace/WorkspaceContent"
 const RUTA_SIDEBAR := RUTA_MAIN_COLUMN + "/MainArea/Sidebar/SidebarContent"
@@ -51,24 +53,27 @@ const ROLES := [
 ]
 const GRAFICAS := [
 	{
-		"path": "res://drone-guardian-fire-ops-main/docs/graficas/speedup.png",
+		"path": "res://docs/graficas/speedup.png",
 		"title_key": "LAB_GRAPH_SPEEDUP",
 	},
 	{
-		"path": "res://drone-guardian-fire-ops-main/docs/graficas/eficiencia.png",
+		"path": "res://docs/graficas/eficiencia.png",
 		"title_key": "LAB_GRAPH_EFFICIENCY",
 	},
 	{
-		"path": "res://drone-guardian-fire-ops-main/docs/graficas/tiempo_vs_hilos.png",
+		"path": "res://docs/graficas/tiempo_vs_hilos.png",
 		"title_key": "LAB_GRAPH_TIME_THREADS",
 	},
 	{
-		"path": "res://drone-guardian-fire-ops-main/docs/graficas/fraccion_serial_amdahl.png",
+		"path": "res://docs/graficas/fraccion_serial_amdahl.png",
 		"title_key": "LAB_GRAPH_AMDAHL",
 	},
 ]
 const DIFICULTADES := ["easy", "normal", "hard"]
-const MULTIPLICADORES_VIENTO := [0.6, 1.0, 1.4]
+const VELOCIDADES_VIENTO_KMH: Array[float] = [8.0, 30.0, 55.0, 18.0]
+const COLOR_NARANJA: Color = Color(1.0, 0.415686, 0.0, 1.0)
+const COLOR_DORADO: Color = Color(1.0, 0.721569, 0.0, 1.0)
+const COLOR_CIAN: Color = Color(0.0, 0.941176, 1.0, 1.0)
 
 var panel_ajustes: PanelContainer
 var selector_calidad: OptionButton
@@ -91,7 +96,13 @@ var _paginas: Dictionary = {}
 var _botones_navegacion: Array[Button] = []
 var _tiempo_actualizacion: float = 0.0
 var _descripcion_escenario: Label
+var _titulo_previsualizacion: Label
 var _previsualizacion_escenario: TextureRect
+var _grid_modelos_drones: GridContainer
+var _label_puntos_piloto: Label
+var _label_puntos_menu: Label
+var _brasas_fondo: GPUParticles2D
+var _posiciones_base_botones: Dictionary = {}
 
 @onready var bg_rect: TextureRect = $MenuArtBackground
 @onready var capa_ui: CanvasLayer = $FrontUILayer
@@ -114,8 +125,16 @@ func _ready() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	if not is_instance_valid(bg_rect.texture):
 		push_error("No se encontró la textura de fondo del menú.")
+	_label_puntos_menu = get_node(
+		"FrontUILayer/MainPanel/ContentMargin/MainColumn/HeaderBox/"
+		+ "PilotPointsBadge/PilotBadgeContent/PilotPointsValue"
+	) as Label
+	_crear_brasas_fondo()
 	_traducir_label(RUTA_MAIN_COLUMN + "/HeaderBox/BrandBlock/SystemLabel", "MENU_TITLE")
-	_traducir_label(RUTA_MAIN_COLUMN + "/HeaderBox/BrandBlock/FireOpsLabel", "MENU_SUBTITLE")
+	_traducir_label(
+		RUTA_MAIN_COLUMN + "/HeaderBox/BrandBlock/FireOpsPill/FireOpsLabel",
+		"MENU_SUBTITLE"
+	)
 	_traducir_label(RUTA_MAIN_COLUMN + "/HeaderBox/HeaderTag", "MENU_COMMAND_CENTER")
 	_traducir_label(RUTA_SIDEBAR + "/HartmanCard/HartmanContent/HartmanText/HartmanName",
 		"MENU_HARTMAN_NAME")
@@ -135,6 +154,7 @@ func _ready() -> void:
 	InputConfig.reasignacion_finalizada.connect(_al_finalizar_reasignacion)
 	_mostrar_seccion("deploy")
 	_actualizar_estado_pie()
+	_actualizar_puntos_menu()
 
 
 func _configurar_filtros_mouse(nodo: Node) -> void:
@@ -170,6 +190,83 @@ func _process(delta: float) -> void:
 		return
 	_tiempo_actualizacion = 0.0
 	_actualizar_estado_pie()
+	_actualizar_puntos_menu()
+	_actualizar_brasas_fondo()
+
+
+func _crear_brasas_fondo() -> void:
+	_brasas_fondo = GPUParticles2D.new()
+	_brasas_fondo.name = "MenuEmbers"
+	_brasas_fondo.z_index = 2
+	_brasas_fondo.amount = 48
+	_brasas_fondo.lifetime = 5.5
+	_brasas_fondo.preprocess = 2.0
+	_brasas_fondo.speed_scale = 0.7
+	_brasas_fondo.texture = _crear_textura_brasas()
+	var material: ParticleProcessMaterial = ParticleProcessMaterial.new()
+	material.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	material.direction = Vector3(0.0, -1.0, 0.0)
+	material.spread = 32.0
+	material.initial_velocity_min = 10.0
+	material.initial_velocity_max = 26.0
+	material.gravity = Vector3(3.0, -7.0, 0.0)
+	material.scale_min = 0.25
+	material.scale_max = 0.75
+	material.angular_velocity_min = -35.0
+	material.angular_velocity_max = 35.0
+	material.color = Color(1.0, 0.3, 0.025, 0.86)
+	_brasas_fondo.process_material = material
+	add_child(_brasas_fondo)
+	get_viewport().size_changed.connect(_actualizar_brasas_fondo)
+	_actualizar_brasas_fondo()
+
+
+func _crear_textura_brasas() -> ImageTexture:
+	var imagen: Image = Image.create(12, 12, false, Image.FORMAT_RGBA8)
+	for y: int in range(12):
+		for x: int in range(12):
+			var distancia: float = Vector2(
+				float(x) - 5.5,
+				float(y) - 5.5
+			).length() / 5.5
+			var opacidad: float = clampf(1.0 - distancia, 0.0, 1.0)
+			imagen.set_pixel(x, y, Color(1.0, 0.38, 0.04, opacidad * opacidad))
+	return ImageTexture.create_from_image(imagen)
+
+
+func _actualizar_brasas_fondo() -> void:
+	if not is_instance_valid(_brasas_fondo):
+		return
+	var tamano_ventana: Vector2 = get_viewport_rect().size
+	_brasas_fondo.position = tamano_ventana * 0.5
+	var material: ParticleProcessMaterial = (
+		_brasas_fondo.process_material as ParticleProcessMaterial
+	)
+	material.emission_box_extents = Vector3(
+		maxf(tamano_ventana.x * 0.56, 320.0),
+		maxf(tamano_ventana.y * 0.56, 240.0),
+		0.0
+	)
+	_brasas_fondo.visibility_rect = Rect2(
+		-tamano_ventana * 0.6,
+		tamano_ventana * 1.2
+	)
+
+
+func _actualizar_puntos_menu() -> void:
+	if not is_instance_valid(_label_puntos_menu):
+		return
+	_label_puntos_menu.text = _formatear_puntos(ProgresoPiloto.puntos_totales)
+
+
+func _formatear_puntos(total: int) -> String:
+	var texto: String = str(maxi(total, 0))
+	var resultado: String = ""
+	while texto.length() > 3:
+		var inicio_grupo: int = texto.length() - 3
+		resultado = "," + texto.substr(inicio_grupo, 3) + resultado
+		texto = texto.substr(0, inicio_grupo)
+	return texto + resultado + " PTS"
 
 
 func _crear_pagina(clave: String) -> VBoxContainer:
@@ -190,24 +287,39 @@ func _crear_pagina(clave: String) -> VBoxContainer:
 
 func _crear_pagina_desplegar() -> void:
 	var pagina := _crear_pagina("deploy")
-	var introduccion := _nueva_etiqueta("MENU_DEPLOY_DESCRIPTION")
+	pagina.add_theme_constant_override("separation", 10)
+	var introduccion: Label = _nueva_etiqueta("MENU_DEPLOY_DESCRIPTION")
 	introduccion.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	introduccion.add_theme_color_override("font_color", Color(0.65, 0.76, 0.82, 1.0))
 	pagina.add_child(introduccion)
-	var fila := HBoxContainer.new()
+	var fila: HBoxContainer = HBoxContainer.new()
 	fila.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fila.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	fila.add_theme_constant_override("separation", 18)
 	pagina.add_child(fila)
+	var marco_mapa: PanelContainer = PanelContainer.new()
+	marco_mapa.custom_minimum_size = Vector2(420.0, 284.0)
+	marco_mapa.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	marco_mapa.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	fila.add_child(marco_mapa)
+	var contenido_mapa: VBoxContainer = VBoxContainer.new()
+	contenido_mapa.add_theme_constant_override("separation", 8)
+	marco_mapa.add_child(contenido_mapa)
+	_titulo_previsualizacion = Label.new()
+	_titulo_previsualizacion.add_theme_font_size_override("font_size", 23)
+	_titulo_previsualizacion.add_theme_color_override("font_color", COLOR_CIAN)
+	contenido_mapa.add_child(_titulo_previsualizacion)
 	_previsualizacion_escenario = TextureRect.new()
-	_previsualizacion_escenario.custom_minimum_size = Vector2(280, 190)
+	_previsualizacion_escenario.custom_minimum_size = Vector2(400, 220)
 	_previsualizacion_escenario.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_previsualizacion_escenario.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_previsualizacion_escenario.texture = ESCENARIOS[0]["thumbnail"]
 	_previsualizacion_escenario.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_previsualizacion_escenario.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_previsualizacion_escenario.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fila.add_child(_previsualizacion_escenario)
-	var formulario := VBoxContainer.new()
-	formulario.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	contenido_mapa.add_child(_previsualizacion_escenario)
+	var formulario: VBoxContainer = VBoxContainer.new()
+	formulario.custom_minimum_size.x = 230.0
 	formulario.add_theme_constant_override("separation", 10)
 	fila.add_child(formulario)
 	selector_escenario = OptionButton.new()
@@ -227,19 +339,33 @@ func _crear_pagina_desplegar() -> void:
 	selector_viento.add_item(tr("MENU_WIND_CALM"), 0)
 	selector_viento.add_item(tr("MENU_WIND_STANDARD"), 1)
 	selector_viento.add_item(tr("MENU_WIND_STRONG"), 2)
-	selector_viento.select(1)
+	selector_viento.add_item(tr("MENU_WIND_REAL_YACUIBA"), 3)
+	selector_viento.select(3)
 	selector_viento.item_selected.connect(_actualizar_estado_pie)
 	_agregar_campo_formulario(formulario, "MENU_WIND_LABEL", selector_viento)
 	_descripcion_escenario = _nueva_etiqueta("MENU_SCENARIO_AGUARAGUE_DESCRIPTION")
 	_descripcion_escenario.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pagina.add_child(_descripcion_escenario)
-	var despegar := Button.new()
+	var barra_despegue: HBoxContainer = HBoxContainer.new()
+	barra_despegue.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	barra_despegue.alignment = BoxContainer.ALIGNMENT_END
+	pagina.add_child(barra_despegue)
+	var despegar: Button = Button.new()
 	despegar.name = "BtnTakeoff"
-	despegar.custom_minimum_size = Vector2(0, 58)
+	despegar.custom_minimum_size = Vector2(280, 68)
+	despegar.size_flags_horizontal = Control.SIZE_SHRINK_END
 	despegar.theme_type_variation = &"PrimaryButton"
 	despegar.text = tr("MENU_TAKEOFF")
 	despegar.pressed.connect(_iniciar_mision_seleccionada)
-	pagina.add_child(despegar)
+	despegar.mouse_entered.connect(
+		_al_resaltar_boton.bind(despegar, "MENU_TIP_DEPLOY")
+	)
+	despegar.focus_entered.connect(
+		_al_resaltar_boton.bind(despegar, "MENU_TIP_DEPLOY")
+	)
+	despegar.mouse_exited.connect(_al_desresaltar_boton.bind(despegar))
+	despegar.focus_exited.connect(_al_desresaltar_boton.bind(despegar))
+	barra_despegue.add_child(despegar)
 	_actualizar_resumen_mision(0)
 
 
@@ -283,6 +409,95 @@ func _crear_pagina_hangar() -> void:
 		contenido.add_child(_nueva_etiqueta(
 			"MENU_ROLE_RANGE", [float(recurso.get("alcance_chorro"))]
 		))
+	_label_puntos_piloto = _nueva_etiqueta("HANGAR_PILOT_POINTS", [
+		ProgresoPiloto.puntos_totales,
+	])
+	_label_puntos_piloto.add_theme_font_size_override("font_size", 20)
+	_label_puntos_piloto.add_theme_color_override("font_color", Color(0.31, 0.88, 0.92, 1.0))
+	pagina.add_child(_label_puntos_piloto)
+	pagina.add_child(_nueva_etiqueta("HANGAR_DRONE_CATALOG_TITLE"))
+	_grid_modelos_drones = GridContainer.new()
+	_grid_modelos_drones.columns = 2
+	_grid_modelos_drones.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grid_modelos_drones.add_theme_constant_override("h_separation", 12)
+	_grid_modelos_drones.add_theme_constant_override("v_separation", 12)
+	pagina.add_child(_grid_modelos_drones)
+	var nota_modelos: Label = _nueva_etiqueta("HANGAR_DRONE_NOTE")
+	nota_modelos.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pagina.add_child(nota_modelos)
+	_actualizar_catalogo_drones()
+
+
+func _actualizar_catalogo_drones() -> void:
+	if not is_instance_valid(_grid_modelos_drones):
+		return
+	if is_instance_valid(_label_puntos_piloto):
+		_label_puntos_piloto.text = tr("HANGAR_PILOT_POINTS") % [
+			ProgresoPiloto.puntos_totales,
+		]
+	for nodo: Node in _grid_modelos_drones.get_children():
+		_grid_modelos_drones.remove_child(nodo)
+		nodo.queue_free()
+
+	var dron_equipado_id: String = ProgresoPiloto.dron_equipado_id
+	for modelo: Dictionary in CATALOGO_DRONES.obtener_modelos():
+		var modelo_id: String = str(modelo["id"])
+		var nombre_key: String = str(modelo["nombre_key"])
+		var descripcion_key: String = str(modelo["descripcion_key"])
+		var puntos_desbloqueo: int = int(modelo["desbloqueo_puntos"])
+		var capacidad: float = float(modelo["capacidad_tanque"])
+		var velocidad: float = float(modelo["velocidad_max"])
+		var largo_manguera: float = float(modelo["largo_manguera"])
+		var desbloqueado: bool = CATALOGO_DRONES.esta_desbloqueado(
+			modelo_id,
+			ProgresoPiloto.puntos_totales
+		)
+		var equipado: bool = modelo_id == dron_equipado_id
+
+		var tarjeta: PanelContainer = PanelContainer.new()
+		tarjeta.custom_minimum_size = Vector2(280, 245)
+		tarjeta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_grid_modelos_drones.add_child(tarjeta)
+		var contenido: VBoxContainer = VBoxContainer.new()
+		contenido.add_theme_constant_override("separation", 8)
+		tarjeta.add_child(contenido)
+
+		var nombre: Label = _nueva_etiqueta(nombre_key)
+		nombre.add_theme_font_size_override("font_size", 20)
+		nombre.add_theme_color_override("font_color", Color(1.0, 0.48, 0.14, 1.0))
+		contenido.add_child(nombre)
+		var descripcion: Label = _nueva_etiqueta(descripcion_key)
+		descripcion.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		descripcion.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		contenido.add_child(descripcion)
+		contenido.add_child(_nueva_etiqueta(
+			"HANGAR_DRONE_STATS",
+			[capacidad, velocidad, largo_manguera]
+		))
+		contenido.add_child(_nueva_etiqueta(
+			"HANGAR_DRONE_UNLOCK",
+			[puntos_desbloqueo]
+		))
+
+		var boton: Button = Button.new()
+		boton.custom_minimum_size.y = 42
+		if equipado:
+			boton.text = tr("HANGAR_DRONE_EQUIPPED")
+			boton.disabled = true
+		elif desbloqueado:
+			boton.text = tr("HANGAR_DRONE_EQUIP")
+			boton.pressed.connect(_equipar_dron.bind(modelo_id))
+		else:
+			boton.text = tr("HANGAR_DRONE_LOCKED")
+			boton.disabled = true
+		contenido.add_child(boton)
+
+
+func _equipar_dron(id: String) -> void:
+	if not ProgresoPiloto.equipar_dron(id):
+		push_error("No se pudo equipar el dron seleccionado: %s." % id)
+		return
+	_actualizar_catalogo_drones()
 
 
 func _crear_pagina_laboratorio() -> void:
@@ -552,6 +767,7 @@ func _configurar_interaccion_menu() -> void:
 		"BtnDeploy",
 		"BtnMultiplayer",
 		"BtnHangar",
+		"BtnHangar360",
 		"BtnTraining",
 		"BtnLaboratory",
 		"BtnSettings",
@@ -561,6 +777,7 @@ func _configurar_interaccion_menu() -> void:
 		"BtnDeploy": Callable(self, "_mostrar_desplegar"),
 		"BtnMultiplayer": Callable(self, "_abrir_lobby_multijugador"),
 		"BtnHangar": Callable(self, "_mostrar_hangar"),
+		"BtnHangar360": Callable(self, "_abrir_hangar_drones"),
 		"BtnTraining": Callable(self, "_iniciar_tutorial"),
 		"BtnLaboratory": Callable(self, "_mostrar_laboratorio"),
 		"BtnSettings": Callable(self, "_mostrar_ajustes"),
@@ -570,6 +787,7 @@ func _configurar_interaccion_menu() -> void:
 		"BtnDeploy": "MENU_TIP_DEPLOY",
 		"BtnMultiplayer": "MENU_TIP_MULTIPLAYER",
 		"BtnHangar": "MENU_TIP_HANGAR",
+		"BtnHangar360": "MENU_TIP_HANGAR_360",
 		"BtnTraining": "MENU_TIP_TRAINING",
 		"BtnLaboratory": "MENU_TIP_LABORATORY",
 		"BtnSettings": "MENU_TIP_SETTINGS",
@@ -613,7 +831,14 @@ func _mostrar_desplegar() -> void:
 
 
 func _mostrar_hangar() -> void:
+	_actualizar_catalogo_drones()
 	_mostrar_seccion("hangar")
+
+
+func _abrir_hangar_drones() -> void:
+	var error_cambio: Error = get_tree().change_scene_to_file(RUTA_HANGAR_DRONES)
+	if error_cambio != OK:
+		push_error("No se pudo abrir el hangar de drones (error %d)." % error_cambio)
 
 
 func _mostrar_laboratorio() -> void:
@@ -691,10 +916,16 @@ func _iniciar_mision_seleccionada() -> void:
 		_dificultad_seleccionada(),
 		_viento_seleccionado()
 	)
-	var error_cambio := get_tree().change_scene_to_file(str(escenario["scene"]))
-	if error_cambio != OK:
+	var nombre_mision: String = tr(str(escenario["name_key"]))
+	if not CargadorEscenas.cambiar_a(str(escenario["scene"]), nombre_mision):
 		opciones_lanzamiento.call("cancel")
-		push_error("No se pudo iniciar el escenario (error %d)." % error_cambio)
+
+
+func _obtener_opciones_lanzamiento() -> Node:
+	var opciones := get_node_or_null("/root/MissionLaunchOptions")
+	if not is_instance_valid(opciones):
+		push_error("No está disponible el autoload MissionLaunchOptions.")
+	return opciones
 
 
 func _iniciar_tutorial() -> void:
@@ -711,13 +942,6 @@ func _iniciar_tutorial() -> void:
 		opciones_lanzamiento.call("cancel")
 
 
-func _obtener_opciones_lanzamiento() -> Node:
-	var opciones := get_node_or_null("/root/MissionLaunchOptions")
-	if not is_instance_valid(opciones):
-		push_error("No está disponible el autoload MissionLaunchOptions.")
-	return opciones
-
-
 func _abrir_lobby_multijugador() -> void:
 	var error_cambio := get_tree().change_scene_to_file("res://scenes/menus/lobby.tscn")
 	if error_cambio != OK:
@@ -731,6 +955,7 @@ func _salir() -> void:
 func _actualizar_resumen_mision(_indice: int) -> void:
 	var escenario := _obtener_escenario_seleccionado()
 	_previsualizacion_escenario.texture = escenario["thumbnail"]
+	_titulo_previsualizacion.text = tr(str(escenario["name_key"])).to_upper()
 	_descripcion_escenario.text = tr(str(escenario["description_key"]))
 	_actualizar_estado_pie()
 
@@ -741,6 +966,7 @@ func _actualizar_estado_pie(_indice: int = -1) -> void:
 	if selector_escenario:
 		var escenario := _obtener_escenario_seleccionado()
 		estado_zona.text = tr(str(escenario["name_key"]))
+		estado_zona.add_theme_color_override("font_color", COLOR_CIAN)
 		var viento_actual := FireGridServer.activa
 		var velocidad := (
 			FireGridServer.obtener_velocidad_viento()
@@ -749,6 +975,7 @@ func _actualizar_estado_pie(_indice: int = -1) -> void:
 		)
 		var clave_viento := "MENU_WIND_CURRENT" if viento_actual else "MENU_WIND_VALUE"
 		estado_viento.text = tr(clave_viento) % velocidad
+		estado_viento.add_theme_color_override("font_color", COLOR_DORADO)
 	if FireGridServer.activa:
 		var objetivos := FireGridServer.obtener_resumen_objetivos_criticos()
 		var perdidos := 0
@@ -756,23 +983,19 @@ func _actualizar_estado_pie(_indice: int = -1) -> void:
 			if str(objetivo.get("estado", "")) == "PERDIDO":
 				perdidos += 1
 		estado_amenaza.text = tr("MENU_THREAT_ACTIVE") % [perdidos, objetivos.size()]
+		estado_amenaza.add_theme_color_override("font_color", COLOR_NARANJA)
 	else:
 		estado_amenaza.text = tr("MENU_THREAT_READY")
+		estado_amenaza.add_theme_color_override("font_color", COLOR_CIAN)
 	estado_hora.text = Time.get_time_string_from_system()
+	estado_hora.add_theme_color_override("font_color", COLOR_DORADO)
 
 
 func _velocidad_viento_prevision() -> float:
-	var escenario := _obtener_escenario_seleccionado()
-	var configuracion: Resource = escenario["configuration"]
-	var viento: Resource = configuracion.get("configuracion_viento")
-	if not is_instance_valid(viento):
-		push_error("El escenario seleccionado no tiene configuración de viento.")
-		return 0.0
-	var indice := selector_viento.get_selected_id() if selector_viento else 1
-	var factor: float = float(
-		MULTIPLICADORES_VIENTO[clampi(indice, 0, MULTIPLICADORES_VIENTO.size() - 1)]
-	)
-	return float(viento.get("velocidad_base")) * factor
+	var indice: int = selector_viento.get_selected_id() if selector_viento else 1
+	return VELOCIDADES_VIENTO_KMH[
+		clampi(indice, 0, VELOCIDADES_VIENTO_KMH.size() - 1)
+	] / 3.6
 
 
 func _obtener_escenario_seleccionado() -> Dictionary:
@@ -792,6 +1015,8 @@ func _viento_seleccionado() -> String:
 			return "calm"
 		2:
 			return "strong"
+		3:
+			return "real_yacuiba"
 	return "standard"
 
 
@@ -800,15 +1025,14 @@ func _agregar_campo_formulario(
 	clave_etiqueta: String,
 	campo: Control
 ) -> void:
-	var fila := HBoxContainer.new()
-	fila.add_theme_constant_override("separation", 8)
+	var fila: VBoxContainer = VBoxContainer.new()
+	fila.add_theme_constant_override("separation", 4)
 	contenedor.add_child(fila)
 	var etiqueta := _nueva_etiqueta(clave_etiqueta)
-	etiqueta.custom_minimum_size.x = 130
-	etiqueta.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	etiqueta.add_theme_color_override("font_color", Color(0.68, 0.78, 0.84, 1.0))
 	fila.add_child(etiqueta)
 	campo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	campo.custom_minimum_size.y = maxf(campo.custom_minimum_size.y, 44)
+	campo.custom_minimum_size.y = maxf(campo.custom_minimum_size.y, 48)
 	fila.add_child(campo)
 
 
@@ -848,14 +1072,45 @@ func _al_desresaltar_boton(boton: Button) -> void:
 
 
 func _animar_boton(boton: Button, resaltado: bool) -> void:
-	var anterior := _hover_tweens.get(boton) as Tween
+	var anterior: Tween = _hover_tweens.get(boton) as Tween
 	if is_instance_valid(anterior):
 		anterior.kill()
-	var escala := Vector2(1.015, 1.015) if resaltado else Vector2.ONE
-	var tinte := Color(1.08, 1.04, 0.98, 1.0) if resaltado else Color.WHITE
-	var animacion := create_tween().set_parallel(true)
-	animacion.tween_property(boton, "scale", escala, 0.12)
-	animacion.tween_property(boton, "modulate", tinte, 0.12)
+	var es_boton_despegue: bool = boton.name == "BtnTakeoff"
+	if es_boton_despegue and resaltado:
+		var pulso: Tween = create_tween()
+		pulso.set_loops()
+		pulso.tween_property(
+			boton,
+			"scale",
+			Vector2(1.035, 1.035),
+			0.55
+		).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		pulso.tween_property(
+			boton,
+			"scale",
+			Vector2.ONE,
+			0.55
+		).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_hover_tweens[boton] = pulso
+		return
+
+	var id_boton: int = boton.get_instance_id()
+	if not _posiciones_base_botones.has(id_boton):
+		_posiciones_base_botones[id_boton] = boton.position
+	var posicion_base: Vector2 = _posiciones_base_botones[id_boton]
+	var posicion_objetivo: Vector2 = posicion_base
+	if resaltado and not es_boton_despegue:
+		posicion_objetivo += Vector2(8.0, 0.0)
+	var escala: Vector2 = Vector2(1.015, 1.015) if resaltado else Vector2.ONE
+	var tinte: Color = (
+		Color(1.08, 1.04, 0.98, 1.0)
+		if resaltado
+		else Color.WHITE
+	)
+	var animacion: Tween = create_tween().set_parallel(true)
+	animacion.tween_property(boton, "scale", escala, 0.14)
+	animacion.tween_property(boton, "position", posicion_objetivo, 0.14)
+	animacion.tween_property(boton, "modulate", tinte, 0.14)
 	_hover_tweens[boton] = animacion
 
 

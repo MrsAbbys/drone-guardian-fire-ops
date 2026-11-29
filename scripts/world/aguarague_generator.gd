@@ -1,18 +1,32 @@
 extends Node3D
 
 const PALETA := preload("res://scripts/world/paleta.gd")
+const SEMILLA_TERRENO: int = 481516
+const CRESTA_OESTE_X: float = -360.0
+const CRESTA_ESTE_X: float = 245.0
+const CENTRO_VALLE_X: float = -75.0
+const ANCHO_FONDO_CAUCE: float = 8.0
+const SOLAPAMIENTO_LATERAL_RIO: float = 4.0
+const ANCHO_RIO: float = ANCHO_FONDO_CAUCE + SOLAPAMIENTO_LATERAL_RIO * 2.0
+const ANCHO_EXCAVACION_CAUCE: float = ANCHO_RIO + 4.0
+const PROFUNDIDAD_CAUCE_RIO: float = 1.8
+const ALTURA_AGUA_RIO: float = 1.1
+const SECCIONES_RIO_ANCHO: int = 8
+const POSICIONES_QUEBRADAS: Array[float] = [-470.0, -235.0, 0.0, 235.0, 470.0]
 
 @export var terrain_size: Vector2 = Vector2(1400, 1400)
-@export var mountain_height: float = 140.0
+@export var mountain_height: float = 155.0
 @export var block_step: float = 3.0
 
-const TERRAIN_SUBDIVISIONS := 110
+const TERRAIN_SUBDIVISIONS := 160
 var ground_height_grid: Array[float] = []
 var ground_grid_width: int = 0
 var ground_grid_cells: int = 0
 var positive_diagonal: bool = false
+var terrain_noise: FastNoiseLite = FastNoiseLite.new()
 
 func _ready() -> void:
+	_configurar_ruido_terreno()
 	generate_voxel_terrain()
 
 func generate_voxel_terrain() -> void:
@@ -39,18 +53,25 @@ func generate_voxel_terrain() -> void:
 	
 	for i in range(vertices.size()):
 		var v: Vector3 = vertices[i]
-		var dist_to_ridge = abs(v.x - 70.0)
-		var ridge_profile = clamp(1.0 - (dist_to_ridge / 220.0), 0.0, 1.0)
-		
-		var dist_to_base = Vector2(v.x - (-120.0), v.z - 40.0).length()
+		var ridge_west: float = _perfil_cresta(v.x, CRESTA_OESTE_X, v.z)
+		var ridge_east: float = _perfil_cresta(v.x, CRESTA_ESTE_X, v.z)
+		var ridge_profile: float = maxf(ridge_west, ridge_east)
+		var valley_profile: float = exp(-pow((v.x - CENTRO_VALLE_X) / 190.0, 2.0))
+		var ridge_height: float = ridge_profile * mountain_height * (1.0 - 0.72 * valley_profile)
+		var noise_amplitude: float = 2.0 + ridge_profile * 11.0
+		var terrain_variation: float = terrain_noise.get_noise_2d(v.x, v.z) * noise_amplitude
+		var gully_cut: float = _profundidad_quebradas(v, ridge_profile)
+		var raw_elev: float = maxf(
+			ridge_height + terrain_variation - gully_cut,
+			0.0
+		)
+
+		var dist_to_base: float = Vector2(v.x - (-120.0), v.z - 40.0).length()
 		var base_flatten = clamp((dist_to_base - 28.0) / 22.0, 0.0, 1.0)
-		
-		var raw_elev = pow(ridge_profile, 1.8) * mountain_height
-		raw_elev += sin(v.z * 0.024) * 18.0 * ridge_profile
-		raw_elev += cos(v.x * 0.038 + v.z * 0.03) * 10.0 * ridge_profile
-		
+
 		var stepped_elev = floor(raw_elev / block_step) * block_step
-		v.y = stepped_elev * base_flatten
+		var river_cut: float = _profundidad_cauce_rio(v.x, v.z)
+		v.y = maxf(stepped_elev * base_flatten - river_cut, 0.0)
 		vertices[i] = v
 		var grid_x := clampi(roundi((v.x + terrain_size.x * 0.5) / grid_step_x), 0, ground_grid_cells)
 		var grid_z := clampi(roundi((v.z + terrain_size.y * 0.5) / grid_step_z), 0, ground_grid_cells)
@@ -78,6 +99,245 @@ func generate_voxel_terrain() -> void:
 	var col_shape = $TerrainCollision
 	if col_shape:
 		col_shape.shape = calculated_mesh.create_trimesh_shape()
+	_crear_rio()
+	_crear_camino_valle()
+
+func _configurar_ruido_terreno() -> void:
+	terrain_noise.seed = SEMILLA_TERRENO
+	terrain_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	terrain_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	terrain_noise.fractal_octaves = 5
+	terrain_noise.frequency = 0.0022
+
+func _perfil_cresta(posicion_x: float, centro_x: float, posicion_z: float) -> float:
+	var centro_desviado: float = (
+		centro_x
+		+ sin(posicion_z * 0.0016) * 34.0
+		+ terrain_noise.get_noise_2d(centro_x, posicion_z) * 16.0
+	)
+	var desplazamiento: float = posicion_x - centro_desviado
+	var ancho_ladera: float = 390.0 if desplazamiento < 0.0 else 205.0
+	return exp(-pow(desplazamiento / ancho_ladera, 2.0))
+
+func _profundidad_quebradas(posicion: Vector3, perfil_cresta: float) -> float:
+	var distancia_valle: float = absf(posicion.x - CENTRO_VALLE_X)
+	var influencia_ladera: float = clampf(distancia_valle / 110.0, 0.0, 1.0)
+	var profundidad_total: float = 0.0
+	for indice: int in range(POSICIONES_QUEBRADAS.size()):
+		var z_base: float = POSICIONES_QUEBRADAS[indice]
+		var ondulacion: float = (
+			sin(posicion.x * 0.003 + float(indice) * 1.1) * 42.0
+			+ terrain_noise.get_noise_2d(posicion.x + float(indice) * 137.0, z_base) * 24.0
+		)
+		var distancia_quebrada: float = posicion.z - z_base - ondulacion
+		var perfil_quebrada: float = exp(-pow(distancia_quebrada / 34.0, 2.0))
+		profundidad_total += perfil_quebrada * perfil_cresta * influencia_ladera * 22.0
+	return minf(profundidad_total, 34.0)
+
+func _centro_rio_x(posicion_z: float) -> float:
+	var meandro_suave: float = sin(posicion_z * 0.0024) * 44.0
+	var meandro_ruidoso: float = terrain_noise.get_noise_2d(posicion_z + 1700.0, 315.0) * 22.0
+	return CENTRO_VALLE_X + meandro_suave + meandro_ruidoso
+
+func _profundidad_cauce_rio(posicion_x: float, posicion_z: float) -> float:
+	var distancia: float = absf(posicion_x - _centro_rio_x(posicion_z))
+	var semiancho_fondo: float = ANCHO_FONDO_CAUCE * 0.5
+	var semiancho_cauce: float = ANCHO_EXCAVACION_CAUCE * 0.5
+	if distancia <= semiancho_fondo:
+		return PROFUNDIDAD_CAUCE_RIO
+	if distancia >= semiancho_cauce:
+		return 0.0
+	var transicion: float = clampf(
+		(distancia - semiancho_fondo) / (semiancho_cauce - semiancho_fondo),
+		0.0,
+		1.0
+	)
+	var curva_suave: float = transicion * transicion * (3.0 - 2.0 * transicion)
+	return PROFUNDIDAD_CAUCE_RIO * (1.0 - curva_suave)
+
+func get_river_center_x(posicion_z: float) -> float:
+	return _centro_rio_x(posicion_z)
+
+func get_river_width() -> float:
+	return ANCHO_RIO
+
+func get_river_surface_y(posicion_z: float) -> float:
+	var centro_x: float = _centro_rio_x(posicion_z)
+	return get_ground_height_at(centro_x, posicion_z) + ALTURA_AGUA_RIO
+
+func _crear_rio() -> void:
+	var surface_tool: SurfaceTool = SurfaceTool.new()
+	surface_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cantidad_segmentos: int = maxi(1, ceili(terrain_size.y / 10.0))
+	var inicio_z: float = -terrain_size.y * 0.5
+	var paso_z: float = terrain_size.y / float(cantidad_segmentos)
+	var semiancho_rio: float = ANCHO_RIO * 0.5
+	for indice: int in range(cantidad_segmentos):
+		var z0: float = inicio_z + float(indice) * paso_z
+		var z1: float = z0 + paso_z
+		var x0: float = _centro_rio_x(z0)
+		var x1: float = _centro_rio_x(z1)
+		var fondo_centro0: float = get_ground_height_at(x0, z0)
+		var fondo_centro1: float = get_ground_height_at(x1, z1)
+		for seccion: int in range(SECCIONES_RIO_ANCHO):
+			var fraccion0: float = float(seccion) / float(SECCIONES_RIO_ANCHO)
+			var fraccion1: float = float(seccion + 1) / float(SECCIONES_RIO_ANCHO)
+			var x_izquierda0: float = x0 - semiancho_rio + fraccion0 * ANCHO_RIO
+			var x_derecha0: float = x0 - semiancho_rio + fraccion1 * ANCHO_RIO
+			var x_izquierda1: float = x1 - semiancho_rio + fraccion0 * ANCHO_RIO
+			var x_derecha1: float = x1 - semiancho_rio + fraccion1 * ANCHO_RIO
+			var terreno_izquierda0: float = get_ground_height_at(x_izquierda0, z0)
+			var terreno_derecha0: float = get_ground_height_at(x_derecha0, z0)
+			var terreno_izquierda1: float = get_ground_height_at(x_izquierda1, z1)
+			var terreno_derecha1: float = get_ground_height_at(x_derecha1, z1)
+			var agua_izquierda0: Vector3 = Vector3(
+				x_izquierda0,
+				minf(terreno_izquierda0, fondo_centro0) + ALTURA_AGUA_RIO,
+				z0
+			)
+			var agua_derecha0: Vector3 = Vector3(
+				x_derecha0,
+				minf(terreno_derecha0, fondo_centro0) + ALTURA_AGUA_RIO,
+				z0
+			)
+			var agua_izquierda1: Vector3 = Vector3(
+				x_izquierda1,
+				minf(terreno_izquierda1, fondo_centro1) + ALTURA_AGUA_RIO,
+				z1
+			)
+			var agua_derecha1: Vector3 = Vector3(
+				x_derecha1,
+				minf(terreno_derecha1, fondo_centro1) + ALTURA_AGUA_RIO,
+				z1
+			)
+			surface_tool.add_vertex(agua_izquierda0)
+			surface_tool.add_vertex(agua_izquierda1)
+			surface_tool.add_vertex(agua_derecha0)
+			surface_tool.add_vertex(agua_derecha0)
+			surface_tool.add_vertex(agua_izquierda1)
+			surface_tool.add_vertex(agua_derecha1)
+	surface_tool.generate_normals()
+	var rio: MeshInstance3D = MeshInstance3D.new()
+	rio.name = "RioDelValle"
+	rio.mesh = surface_tool.commit()
+	rio.material_override = _crear_material_rio()
+	rio.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rio)
+	_crear_espuma_rio()
+
+func _crear_espuma_rio() -> void:
+	var material_espuma: StandardMaterial3D = StandardMaterial3D.new()
+	material_espuma.albedo_color = Color(0.88, 0.95, 0.96, 0.76)
+	material_espuma.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material_espuma.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var malla_espuma: PlaneMesh = PlaneMesh.new()
+	malla_espuma.size = Vector2(0.75, 0.14)
+	malla_espuma.material = material_espuma
+	var cantidad_emisores: int = maxi(1, ceili(terrain_size.y / 55.0))
+	for indice: int in range(cantidad_emisores):
+		var posicion_z: float = (
+			-terrain_size.y * 0.5
+			+ (float(indice) + 0.5) * terrain_size.y / float(cantidad_emisores)
+		)
+		var espuma: GPUParticles3D = GPUParticles3D.new()
+		espuma.name = "EspumaCorriente%d" % indice
+		espuma.amount = 22
+		espuma.lifetime = 3.0
+		espuma.visibility_aabb = AABB(
+			Vector3(-ANCHO_RIO, -2.0, -10.0),
+			Vector3(ANCHO_RIO * 2.0, 5.0, 20.0)
+		)
+		var proceso_espuma: ParticleProcessMaterial = ParticleProcessMaterial.new()
+		proceso_espuma.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		proceso_espuma.emission_box_extents = Vector3(ANCHO_RIO * 0.38, 0.04, 7.0)
+		proceso_espuma.direction = Vector3(0.0, 0.0, 1.0)
+		proceso_espuma.spread = 24.0
+		proceso_espuma.initial_velocity_min = 0.12
+		proceso_espuma.initial_velocity_max = 0.55
+		proceso_espuma.gravity = Vector3(0.0, -0.035, 0.0)
+		proceso_espuma.scale_min = 0.55
+		proceso_espuma.scale_max = 1.3
+		espuma.process_material = proceso_espuma
+		espuma.draw_pass_1 = malla_espuma
+		espuma.position = Vector3(
+			_centro_rio_x(posicion_z),
+			get_river_surface_y(posicion_z) + 0.035,
+			posicion_z
+		)
+		espuma.local_coords = false
+		espuma.emitting = true
+		add_child(espuma)
+
+func _crear_camino_valle() -> void:
+	var surface_tool: SurfaceTool = SurfaceTool.new()
+	surface_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cantidad_segmentos: int = maxi(1, ceili(terrain_size.y / 14.0))
+	var inicio_z: float = -terrain_size.y * 0.5
+	var paso_z: float = terrain_size.y / float(cantidad_segmentos)
+	var semiancho_camino: float = 3.5
+	for indice: int in range(cantidad_segmentos):
+		var z0: float = inicio_z + float(indice) * paso_z
+		var z1: float = z0 + paso_z
+		var centro0: Vector2 = Vector2(_centro_rio_x(z0) + 30.0, z0)
+		var centro1: Vector2 = Vector2(_centro_rio_x(z1) + 30.0, z1)
+		var direccion: Vector2 = (centro1 - centro0).normalized()
+		var lateral: Vector2 = Vector2(-direccion.y, direccion.x) * semiancho_camino
+		var izquierda0: Vector2 = centro0 + lateral
+		var derecha0: Vector2 = centro0 - lateral
+		var izquierda1: Vector2 = centro1 + lateral
+		var derecha1: Vector2 = centro1 - lateral
+		var punto_izquierda0: Vector3 = Vector3(
+			izquierda0.x,
+			get_ground_height_at(izquierda0.x, izquierda0.y) + 0.1,
+			izquierda0.y
+		)
+		var punto_derecha0: Vector3 = Vector3(
+			derecha0.x,
+			get_ground_height_at(derecha0.x, derecha0.y) + 0.1,
+			derecha0.y
+		)
+		var punto_izquierda1: Vector3 = Vector3(
+			izquierda1.x,
+			get_ground_height_at(izquierda1.x, izquierda1.y) + 0.1,
+			izquierda1.y
+		)
+		var punto_derecha1: Vector3 = Vector3(
+			derecha1.x,
+			get_ground_height_at(derecha1.x, derecha1.y) + 0.1,
+			derecha1.y
+		)
+		surface_tool.add_vertex(punto_izquierda0)
+		surface_tool.add_vertex(punto_izquierda1)
+		surface_tool.add_vertex(punto_derecha0)
+		surface_tool.add_vertex(punto_derecha0)
+		surface_tool.add_vertex(punto_izquierda1)
+		surface_tool.add_vertex(punto_derecha1)
+	surface_tool.generate_normals()
+	var camino: MeshInstance3D = MeshInstance3D.new()
+	camino.name = "CaminoSinuosoDelValle"
+	camino.mesh = surface_tool.commit()
+	var material_camino: StandardMaterial3D = StandardMaterial3D.new()
+	material_camino.albedo_color = Color(0.36, 0.27, 0.18, 1.0)
+	material_camino.roughness = 1.0
+	material_camino.cull_mode = BaseMaterial3D.CULL_DISABLED
+	camino.material_override = material_camino
+	camino.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(camino)
+
+func _crear_material_rio() -> StandardMaterial3D:
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.albedo_color = Color(0.22, 0.62, 0.64, 0.72)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.roughness = 0.12
+	material.metallic = 0.08
+	material.clearcoat_enabled = true
+	material.clearcoat = 0.62
+	material.clearcoat_roughness = 0.2
+	material.emission_enabled = true
+	material.emission = Color(0.025, 0.09, 0.1, 1.0)
+	material.emission_energy_multiplier = 0.08
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return material
 
 func get_ground_height_at(px: float, pz: float) -> float:
 	if ground_grid_width < 2:
@@ -165,7 +425,9 @@ void fragment() {
 	float steep = 1.0 - smoothstep(0.74, 0.94, world_normal.y);
 	vec3 grass = grass_color * mix(0.90, 1.07, COLOR.g);
 	vec3 ground = mix(grass, soil_color, soil * 0.62);
-	ground = mix(ground, stone_color, steep * 0.82);
+	float rock_detail = smoothstep(0.22, 0.82, fbm(p * 0.55) * 0.7 + detail * 0.3);
+	vec3 rocky = mix(stone_color * 0.76, stone_color * 1.15, rock_detail);
+	ground = mix(ground, rocky, steep * 0.9);
 	ALBEDO = ground;
 	ROUGHNESS = 0.98;
 	SPECULAR = 0.04;

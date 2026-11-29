@@ -42,6 +42,12 @@ var temperatura: PackedFloat32Array = PackedFloat32Array()
 var celdas_que_ardieron: PackedByteArray = PackedByteArray()
 var _tiempo_ardiendo: PackedFloat32Array = PackedFloat32Array()
 var velocidad_propagacion: float = 1.5
+var agua_por_celda_extincion: float = AGUA_POR_CELDA
+var duracion_etapa_calentamiento: float = DURACION_ETAPA_CALENTAMIENTO
+var duracion_enfriamiento_agua: float = DURACION_ENFRIAMIENTO_AGUA
+var radio_salto_chispas: float = 7.0
+var distancia_minima_chispa: float = 2.0
+var factor_viento_fuego_maximo: float = FACTOR_VIENTO_MAXIMO
 
 var _tiempo_mojado: PackedFloat32Array = PackedFloat32Array()
 var _agua_recibida: PackedFloat32Array = PackedFloat32Array()
@@ -93,7 +99,7 @@ func encender(celda: Vector2i) -> void:
 
 func propagar_por_chispa(
 	posicion: Vector2,
-	direccion_viento: Vector2,
+	viento: Vector2,
 	radio: float,
 	probabilidad_base: float
 ) -> int:
@@ -101,11 +107,12 @@ func propagar_por_chispa(
 		return 0
 	var centro: Vector2i = mundo_a_celda(posicion)
 	var radio_celdas: int = ceili(radio / CELDA_METROS)
-	var viento_normalizado: Vector2 = direccion_viento.normalized()
+	var viento_normalizado: Vector2 = viento.normalized()
+	var intensidad_viento: float = clampf(viento.length() / (55.0 / 3.6), 0.0, 1.0)
 	var probabilidad: float = clampf(probabilidad_base, 0.0, 1.0)
-	var celda_vecina_mas_cercana: Vector2i = Vector2i(-1, -1)
-	var indice_vecino_mas_cercano: int = -1
-	var distancia_mas_cercana: float = INF
+	var celda_objetivo: Vector2i = Vector2i(-1, -1)
+	var indice_objetivo: int = -1
+	var mejor_puntaje: float = -INF
 	for y in range(
 		maxi(0, centro.y - radio_celdas),
 		mini(tamano_celdas.y, centro.y + radio_celdas + 1)
@@ -124,28 +131,37 @@ func propagar_por_chispa(
 				continue
 			var desplazamiento: Vector2 = celda_a_mundo(celda) - posicion
 			var distancia: float = desplazamiento.length()
+			var alineacion_viento: float = (
+				desplazamiento.normalized().dot(viento_normalizado)
+				if viento_normalizado.length_squared() > 0.0
+				else 0.0
+			)
 			if (
-				distancia < DISTANCIA_MINIMA_CHISPA
+				distancia < distancia_minima_chispa
 				or distancia > radio
-				or distancia >= distancia_mas_cercana
 			):
 				continue
-			celda_vecina_mas_cercana = celda
-			indice_vecino_mas_cercano = indice
-			distancia_mas_cercana = distancia
-	if indice_vecino_mas_cercano < 0:
+			var puntaje: float = -distancia
+			if intensidad_viento >= 0.25:
+				puntaje = alineacion_viento * radio - distancia * 0.25
+			if puntaje <= mejor_puntaje:
+				continue
+			mejor_puntaje = puntaje
+			celda_objetivo = celda
+			indice_objetivo = indice
+	if indice_objetivo < 0:
 		return 0
-	var posicion_vecina: Vector2 = celda_a_mundo(celda_vecina_mas_cercana)
+	var posicion_vecina: Vector2 = celda_a_mundo(celda_objetivo)
 	var direccion_vecina: Vector2 = (posicion_vecina - posicion).normalized()
 	var factor_viento: float = 1.0
 	if viento_normalizado.length_squared() > 0.0:
 		factor_viento = clampf(
-			1.0 + 0.65 * direccion_vecina.dot(viento_normalizado),
+			1.0 + intensidad_viento * direccion_vecina.dot(viento_normalizado),
 			0.2,
-			1.65
+			2.0
 		)
 	var factor_humedad: float = 1.0 - clampf(
-		humedad[indice_vecino_mas_cercano],
+		humedad[indice_objetivo],
 		0.0,
 		1.0
 	)
@@ -156,8 +172,8 @@ func propagar_por_chispa(
 	)
 	if _rng.randf() >= probabilidad_final:
 		return 0
-	encender(celda_vecina_mas_cercana)
-	return 1 if estado[indice_vecino_mas_cercano] == ARDIENDO else 0
+	encender(celda_objetivo)
+	return 1 if estado[indice_objetivo] == ARDIENDO else 0
 
 func configurar_terreno_sin_combustible() -> void:
 	estado.fill(SANO)
@@ -262,7 +278,11 @@ func obtener_celdas_ardiendo() -> PackedInt32Array:
 func obtener_intensidad_fuego(indice: int) -> float:
 	if indice < 0 or indice >= estado.size() or estado[indice] != ARDIENDO:
 		return 0.0
-	return clampf(100.0 - _agua_recibida[indice], 0.0, 100.0)
+	return clampf(
+		100.0 * (1.0 - _agua_recibida[indice] / maxf(agua_por_celda_extincion, 0.1)),
+		0.0,
+		100.0
+	)
 
 func contar_celdas_que_ardieron() -> int:
 	return _igniciones_unicas
@@ -319,7 +339,10 @@ func aplicar_agua(pos_mundo: Vector2, radio: float, cantidad: float) -> int:
 					continue
 				if era_ardiendo:
 					incendios_procesados[indice] = true
-				var requerido := maxf(AGUA_POR_CELDA - _agua_recibida[indice], 0.0)
+				var requerido := maxf(
+					agua_por_celda_extincion - _agua_recibida[indice],
+					0.0
+				)
 				var aplicado := minf(presupuesto, requerido)
 				var agua_anterior: float = _agua_recibida[indice]
 				_agua_recibida[indice] += aplicado
@@ -332,7 +355,7 @@ func aplicar_agua(pos_mundo: Vector2, radio: float, cantidad: float) -> int:
 						)
 						for _paso in range(pasos_intensidad):
 							_deltas.append([indice, ARDIENDO])
-				if _agua_recibida[indice] >= AGUA_POR_CELDA:
+				if _agua_recibida[indice] >= agua_por_celda_extincion:
 					_agua_recibida[indice] = 0.0
 					_mojar_indice(indice)
 					if era_ardiendo:
@@ -379,7 +402,10 @@ func aplicar_deltas_remotos(deltas: PackedInt32Array) -> bool:
 		var nuevo_estado := deltas[indice_par + 1]
 		if nuevo_estado == ARDIENDO and estado[indice] == ARDIENDO:
 			# Repeated burning-state pairs carry integer water-progress steps to clients.
-			_agua_recibida[indice] = minf(_agua_recibida[indice] + 1.0, AGUA_POR_CELDA)
+			_agua_recibida[indice] = minf(
+				_agua_recibida[indice] + 1.0,
+				agua_por_celda_extincion
+			)
 			_deltas.append([indice, ARDIENDO])
 		else:
 			_cambiar_estado(indice, nuevo_estado)
@@ -587,7 +613,7 @@ func contar_estados() -> Dictionary:
 	}
 
 func _crear_perfiles() -> void:
-	_perfiles[BOSQUE_SECO] = _nuevo_perfil(0.03, 1.5, 300.0, 12.0, 0.25, 0.1)
+	_perfiles[BOSQUE_SECO] = _nuevo_perfil(0.03, 0.75, 300.0, 12.0, 0.25, 0.1)
 	_perfiles[PASTIZAL] = _nuevo_perfil(0.08, 2.0, 150.0, 7.0, 0.25, 0.1)
 	_perfiles[VIVIENDA] = _nuevo_perfil(0.04, 1.8, 500.0, 20.0, 0.25, 0.1)
 	_perfiles[SIN_COMBUSTIBLE] = _nuevo_perfil(0.0, 0.0, 2000.0, 0.0, 0.25, 0.1)
@@ -707,7 +733,7 @@ func _paso_tick(viento: Vector2) -> void:
 				)
 				if temperatura[indice_vecino] < umbral:
 					continue
-				if _tiempo_ardiendo[indice_origen] < DURACION_ETAPA_CALENTAMIENTO:
+				if _tiempo_ardiendo[indice_origen] < duracion_etapa_calentamiento:
 					continue
 				var probabilidad := _probabilidad_ignicion(
 					celda_origen,
@@ -802,7 +828,7 @@ func _factor_viento(
 	return clampf(
 		1.0 + k_viento * direccion_vecino.dot(direccion_viento) * velocidad_viento,
 		FACTOR_VIENTO_MINIMO,
-		FACTOR_VIENTO_MAXIMO
+		factor_viento_fuego_maximo
 	)
 
 func _viento_en_celda(celda: Vector2i, viento: Vector2) -> Vector2:
@@ -822,7 +848,7 @@ func _mojar_indice(indice: int) -> void:
 		return
 	var duracion: float = maxf(
 		float(_perfil(tipo_combustible[indice]).get("duracion_mojado")),
-		DURACION_ENFRIAMIENTO_AGUA
+		duracion_enfriamiento_agua
 	)
 	if duracion <= 0.0:
 		if estado[indice] == ARDIENDO:

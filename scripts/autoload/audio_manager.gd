@@ -3,6 +3,8 @@ extends Node
 const RUTA_CONFIG: String = "user://audio.cfg"
 const MAXIMO_FUEGOS_AUDIBLES: int = 8
 const INTERVALO_ACTUALIZACION: float = 0.15
+const BUS_AMBIENTE: String = "Ambiente"
+const FRECUENCIA_VIENTO: float = 22050.0
 const STREAM_ROTOR: AudioStreamWAV = preload("res://assets/audio/rotor.wav")
 const STREAM_FUEGO: AudioStreamWAV = preload("res://assets/audio/fire_crackle.wav")
 const STREAM_AGUA: AudioStreamWAV = preload("res://assets/audio/water_spray.wav")
@@ -24,11 +26,19 @@ var _volumenes: Dictionary = {
 }
 var _reproductor_clic: AudioStreamPlayer
 var _reproductor_alerta: AudioStreamPlayer
+var _reproductor_viento: AudioStreamPlayer
 var _reproductores_fuego: Array[AudioStreamPlayer3D] = []
 var _audio_drones: Dictionary = {}
 var _stream_rotor: AudioStreamWAV
 var _stream_fuego: AudioStreamWAV
 var _stream_agua: AudioStreamWAV
+var _stream_siseo: AudioStreamWAV
+var _stream_viento: AudioStreamGenerator
+var _reproduccion_viento: AudioStreamGeneratorPlayback
+var _filtro_viento: AudioEffectLowPassFilter
+var _rng_viento: RandomNumberGenerator = RandomNumberGenerator.new()
+var _ruido_viento_filtrado: float = 0.0
+var _fase_rafaga_viento: float = 0.0
 var _acumulador: float = 0.0
 var _sin_audio: bool = false
 
@@ -42,13 +52,20 @@ func _ready() -> void:
 	_stream_rotor = STREAM_ROTOR.duplicate() as AudioStreamWAV
 	_stream_fuego = STREAM_FUEGO.duplicate() as AudioStreamWAV
 	_stream_agua = STREAM_AGUA.duplicate() as AudioStreamWAV
+	_stream_siseo = STREAM_AGUA.duplicate() as AudioStreamWAV
 	_stream_rotor.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	_stream_fuego.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	_stream_agua.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	_stream_siseo.loop_mode = AudioStreamWAV.LOOP_DISABLED
+	_rng_viento.randomize()
 	_configurar_buses()
 	_cargar_volumenes()
 	_crear_reproductores_globales()
 	get_tree().node_added.connect(_al_agregar_nodo)
+	for arbol: Node in get_tree().get_nodes_in_group("arbol_simulado"):
+		_conectar_audio_arbol(arbol)
+	for fuego: Node in get_tree().get_nodes_in_group("fuego"):
+		_conectar_audio_arbol(fuego)
 	FireGridServer.viento_proximo.connect(_al_anunciar_viento)
 	FireGridServer.objetivo_critico_amenazado.connect(_al_amenazar_objetivo)
 	NetworkManager.objetivo_critico_recibido.connect(_al_recibir_objetivo_por_red)
@@ -68,9 +85,19 @@ func _exit_tree() -> void:
 		if canales_variant is Dictionary:
 			_liberar_canales_audio(canales_variant)
 	_audio_drones.clear()
+	if is_instance_valid(_reproductor_viento):
+		_reproductor_viento.stop()
+	for reproductor: AudioStreamPlayer3D in _reproductores_fuego:
+		if is_instance_valid(reproductor):
+			reproductor.stop()
+	if is_instance_valid(_reproductor_alerta):
+		_reproductor_alerta.stop()
+	if is_instance_valid(_reproductor_clic):
+		_reproductor_clic.stop()
 
 
 func _process(delta: float) -> void:
+	_actualizar_audio_viento(delta)
 	_acumulador += delta
 	if _acumulador < INTERVALO_ACTUALIZACION:
 		return
@@ -125,6 +152,24 @@ func _configurar_buses() -> void:
 		indice = AudioServer.get_bus_count() - 1
 		AudioServer.set_bus_name(indice, nombre)
 		AudioServer.set_bus_send(indice, "Maestro" if nombre != "Maestro" else "Master")
+	var indice_ambiente: int = AudioServer.get_bus_index(BUS_AMBIENTE)
+	if indice_ambiente < 0:
+		AudioServer.add_bus()
+		indice_ambiente = AudioServer.get_bus_count() - 1
+		AudioServer.set_bus_name(indice_ambiente, BUS_AMBIENTE)
+	AudioServer.set_bus_send(indice_ambiente, "Efectos")
+	for indice_efecto: int in range(AudioServer.get_bus_effect_count(indice_ambiente)):
+		var efecto_existente: AudioEffect = AudioServer.get_bus_effect(
+			indice_ambiente,
+			indice_efecto
+		)
+		if efecto_existente is AudioEffectLowPassFilter:
+			_filtro_viento = efecto_existente as AudioEffectLowPassFilter
+			break
+	if not is_instance_valid(_filtro_viento):
+		_filtro_viento = AudioEffectLowPassFilter.new()
+		_filtro_viento.cutoff_hz = 900.0
+		AudioServer.add_bus_effect(indice_ambiente, _filtro_viento)
 
 
 func _cargar_volumenes() -> void:
@@ -180,14 +225,172 @@ func _crear_reproductores_globales() -> void:
 		reproductor.top_level = true
 		add_child(reproductor)
 		_reproductores_fuego.append(reproductor)
+	_crear_audio_viento()
+
+
+func _crear_audio_viento() -> void:
+	_stream_viento = AudioStreamGenerator.new()
+	_stream_viento.mix_rate = FRECUENCIA_VIENTO
+	_stream_viento.buffer_length = 0.25
+	_reproductor_viento = AudioStreamPlayer.new()
+	_reproductor_viento.name = "AudioAmbienteViento"
+	_reproductor_viento.stream = _stream_viento
+	_reproductor_viento.bus = BUS_AMBIENTE
+	_reproductor_viento.volume_db = -80.0
+	add_child(_reproductor_viento)
 
 
 func _al_agregar_nodo(nodo: Node) -> void:
-	if not nodo is BaseButton or nodo.has_meta("audio_click_conectado"):
+	if not is_instance_valid(nodo):
 		return
-	var boton := nodo as BaseButton
-	boton.pressed.connect(_reproducir_clic)
-	boton.set_meta("audio_click_conectado", true)
+	if nodo is BaseButton and not nodo.has_meta("audio_click_conectado"):
+		var boton: BaseButton = nodo as BaseButton
+		boton.pressed.connect(_reproducir_clic)
+		boton.set_meta("audio_click_conectado", true)
+	if nodo.has_signal("intensidad_fuego_cambiada"):
+		_conectar_audio_arbol(nodo)
+
+
+func _conectar_audio_arbol(nodo: Node) -> void:
+	if (
+		not is_instance_valid(nodo)
+		or not nodo.has_signal("intensidad_fuego_cambiada")
+		or nodo.has_meta("audio_intensidad_conectada")
+	):
+		return
+	nodo.connect("intensidad_fuego_cambiada", _al_cambiar_intensidad_arbol)
+	nodo.set_meta("audio_intensidad_conectada", true)
+
+
+func _al_cambiar_intensidad_arbol(
+	arbol: Node3D,
+	intensidad: float,
+	reduccion: float
+) -> void:
+	if (
+		not is_instance_valid(arbol)
+		or arbol.is_queued_for_deletion()
+		or reduccion <= 0.0
+		or intensidad < 0.0
+		or not is_instance_valid(_stream_siseo)
+	):
+		return
+	for hijo: Node in arbol.get_children():
+		if (
+			hijo is AudioStreamPlayer3D
+			and hijo.name == "AudioSiseoExtincion"
+		):
+			var siseo_existente: AudioStreamPlayer3D = hijo as AudioStreamPlayer3D
+			if siseo_existente.playing:
+				return
+	var siseo: AudioStreamPlayer3D = AudioStreamPlayer3D.new()
+	siseo.name = "AudioSiseoExtincion"
+	siseo.stream = _stream_siseo
+	siseo.bus = "Efectos"
+	siseo.volume_db = _volumen_a_db(clampf(reduccion / 45.0, 0.12, 0.8))
+	siseo.pitch_scale = clampf(1.05 + reduccion / 180.0, 1.05, 1.6)
+	siseo.max_distance = 55.0
+	siseo.unit_size = 9.0
+	arbol.add_child(siseo)
+	siseo.finished.connect(siseo.queue_free)
+	siseo.play()
+
+
+func _actualizar_audio_viento(delta: float) -> void:
+	if (
+		not is_instance_valid(_reproductor_viento)
+		or not is_instance_valid(_stream_viento)
+		or not is_instance_valid(_filtro_viento)
+	):
+		return
+	if not FireGridServer.activa:
+		if _reproductor_viento.playing:
+			_reproductor_viento.stop()
+		_reproduccion_viento = null
+		_ruido_viento_filtrado = 0.0
+		return
+
+	var vector_viento: Vector2 = FireGridServer.obtener_viento()
+	var velocidad_viento: float = vector_viento.length()
+	var proporcion_viento: float = clampf(velocidad_viento / (55.0 / 3.6), 0.0, 1.0)
+	var dron: CharacterBody3D = _obtener_dron_local()
+	var altura_normalizada: float = 0.0
+	var empuje_contra_viento: float = 0.0
+	if is_instance_valid(dron):
+		altura_normalizada = smoothstep(8.0, 100.0, maxf(dron.global_position.y, 0.0))
+		var movimiento_horizontal: Vector2 = Vector2(dron.velocity.x, dron.velocity.z)
+		if movimiento_horizontal.length_squared() > 0.16 and velocidad_viento > 0.0:
+			empuje_contra_viento = maxf(
+				-movimiento_horizontal.normalized().dot(vector_viento.normalized()),
+				0.0
+			)
+	else:
+		var camara: Camera3D = get_viewport().get_camera_3d()
+		if is_instance_valid(camara):
+			altura_normalizada = smoothstep(8.0, 100.0, maxf(camara.global_position.y, 0.0))
+
+	var intensidad_ambiente: float = clampf(
+		proporcion_viento * (
+			0.25 + altura_normalizada * 0.35 + empuje_contra_viento * 0.4
+		),
+		0.0,
+		1.0
+	)
+	_reproductor_viento.volume_db = lerpf(-38.0, -7.0, intensidad_ambiente)
+	var respuesta_filtro: float = clampf(
+		proporcion_viento * 0.55 + altura_normalizada * 0.25 + empuje_contra_viento * 0.2,
+		0.0,
+		1.0
+	)
+	_filtro_viento.cutoff_hz = lerpf(650.0, 9000.0, respuesta_filtro)
+	_fase_rafaga_viento += delta * lerpf(1.2, 5.0, proporcion_viento)
+
+	if not _reproductor_viento.playing:
+		_reproductor_viento.play()
+		_reproduccion_viento = (
+			_reproductor_viento.get_stream_playback() as AudioStreamGeneratorPlayback
+		)
+	elif not is_instance_valid(_reproduccion_viento):
+		_reproduccion_viento = (
+			_reproductor_viento.get_stream_playback() as AudioStreamGeneratorPlayback
+		)
+	if not is_instance_valid(_reproduccion_viento):
+		return
+
+	var frames_disponibles: int = _reproduccion_viento.get_frames_available()
+	var frecuencia_muestreo: float = _stream_viento.mix_rate
+	var coeficiente_filtro: float = clampf(
+		TAU * _filtro_viento.cutoff_hz / frecuencia_muestreo,
+		0.001,
+		1.0
+	)
+	var modulacion_rafaga: float = 0.72 + 0.28 * maxf(sin(_fase_rafaga_viento), 0.0)
+	for indice_marco: int in range(frames_disponibles):
+		var ruido_blanco: float = _rng_viento.randf_range(-1.0, 1.0)
+		_ruido_viento_filtrado = lerpf(
+			_ruido_viento_filtrado,
+			ruido_blanco,
+			coeficiente_filtro
+		)
+		var agudos_viento: float = ruido_blanco - _ruido_viento_filtrado
+		var muestra_viento: float = (
+			_ruido_viento_filtrado * 0.72 + agudos_viento * 0.28
+		) * modulacion_rafaga
+		_reproduccion_viento.push_frame(Vector2(muestra_viento, muestra_viento))
+
+
+func _obtener_dron_local() -> CharacterBody3D:
+	for candidato: Node in get_tree().get_nodes_in_group("jugador"):
+		if not is_instance_valid(candidato) or not candidato is CharacterBody3D:
+			continue
+		var dron: CharacterBody3D = candidato as CharacterBody3D
+		if (
+			dron.is_queued_for_deletion()
+			or (multiplayer.has_multiplayer_peer() and not dron.is_multiplayer_authority())
+		):
+			continue
+		return dron
+	return null
 
 
 func _reproducir_clic() -> void:
@@ -358,18 +561,61 @@ func _actualizar_audio_fuegos() -> void:
 				reproductor.stop()
 		return
 	var candidatos: Array[Dictionary] = []
-	for elemento in get_tree().get_nodes_in_group("fuego"):
+	var intensidad_total: float = 0.0
+	for elemento: Node in get_tree().get_nodes_in_group("arbol_simulado"):
 		if (
 			not is_instance_valid(elemento)
 			or not elemento is Node3D
+			or not elemento.is_in_group("fuego")
+			or elemento.is_queued_for_deletion()
 			or not elemento.is_visible_in_tree()
 		):
 			continue
 		var fuego := elemento as Node3D
-		var distancia := camara.global_position.distance_squared_to(fuego.global_position)
-		if distancia > 10000.0:
+		var intensidad: float = clampf(float(fuego.get("intensidad_fuego")) / 100.0, 0.0, 1.0)
+		var fase: int = int(fuego.get("_fase_fuego"))
+		if intensidad <= 0.0 or (fase != 1 and fase != 2):
 			continue
-		candidatos.append({"nodo": fuego, "distancia": distancia})
+		var distancia := camara.global_position.distance_squared_to(fuego.global_position)
+		if distancia > 14400.0:
+			continue
+		intensidad_total += intensidad * 100.0
+		candidatos.append({
+			"nodo": fuego,
+			"distancia": distancia,
+			"intensidad": intensidad,
+			"fase": fase,
+		})
+	if candidatos.is_empty():
+		for elemento: Node in get_tree().get_nodes_in_group("fuego"):
+			if (
+				not is_instance_valid(elemento)
+				or not elemento is Node3D
+				or elemento.is_in_group("arbol_simulado")
+				or elemento.is_queued_for_deletion()
+				or not elemento.is_visible_in_tree()
+			):
+				continue
+			var fuego_generico: Node3D = elemento as Node3D
+			var intensidad_generica: float = clampf(
+				float(fuego_generico.get("intensidad_fuego")) / 100.0,
+				0.0,
+				1.0
+			)
+			if intensidad_generica <= 0.0:
+				continue
+			var distancia_generica: float = camara.global_position.distance_squared_to(
+				fuego_generico.global_position
+			)
+			if distancia_generica > 14400.0:
+				continue
+			intensidad_total += intensidad_generica * 100.0
+			candidatos.append({
+				"nodo": fuego_generico,
+				"distancia": distancia_generica,
+				"intensidad": intensidad_generica,
+				"fase": 2,
+			})
 	candidatos.sort_custom(
 		func(a: Dictionary, b: Dictionary) -> bool:
 			return float(a["distancia"]) < float(b["distancia"])
@@ -387,8 +633,31 @@ func _actualizar_audio_fuegos() -> void:
 			reproductor.stop()
 			continue
 		fuego = fuego as Node3D
-		var distancia := sqrt(float(candidatos[indice]["distancia"]))
+		var distancia: float = sqrt(float(candidatos[indice]["distancia"]))
+		var intensidad: float = float(candidatos[indice]["intensidad"])
+		var fase: int = int(candidatos[indice]["fase"])
+		var alcance_colectivo: float = clampf(intensidad_total / 600.0, 0.0, 1.0)
+		var atenuacion_distancia: float = clampf(1.0 - distancia / 120.0, 0.01, 1.0)
+		var ganancia_individual: float = lerpf(0.1, 0.75, intensidad)
+		var ganancia_colectiva: float = lerpf(0.35, 1.0, alcance_colectivo)
+		var impulso_fase_intensa: float = 1.12 if fase == 2 else 1.0
+		var volumen_fuego: float = clampf(
+			atenuacion_distancia
+			* ganancia_individual
+			* ganancia_colectiva
+			* impulso_fase_intensa,
+			0.0,
+			0.85
+		)
 		reproductor.global_position = fuego.global_position
-		reproductor.volume_db = _volumen_a_db(clampf(1.0 - distancia / 120.0, 0.01, 0.65))
+		reproductor.volume_db = _volumen_a_db(volumen_fuego)
+		reproductor.pitch_scale = clampf(
+			0.82
+			+ intensidad * 0.38
+			+ alcance_colectivo * 0.12
+			+ (0.12 if fase == 2 else 0.0),
+			0.75,
+			1.5
+		)
 		if not reproductor.playing:
 			reproductor.play()
