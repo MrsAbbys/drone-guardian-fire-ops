@@ -26,6 +26,21 @@ implementación secuencial con OpenMP y MPI.
 └── results/                      # CSV generado al ejecutar el benchmark
 ```
 
+## Clonar y arrancar
+
+Con Docker Desktop (o Docker Engine y Compose) iniciado, desde una terminal:
+
+```bash
+git clone https://github.com/MrsAbbys/drone-guardian-fire-ops.git
+cd drone-guardian-fire-ops
+docker compose up --build --abort-on-container-exit --exit-code-from fireops-benchmark
+```
+
+El comando construye el contenedor, ejecuta el benchmark sin interacción y
+propaga el resultado del proceso. Al finalizar, las métricas quedan en
+`results/parallel_benchmark.csv`. Esta receta ejecuta el benchmark en un
+contenedor; no crea el clúster de tres nodos ni valida SSH entre nodos.
+
 ## Benchmark secuencial/OpenMP/MPI
 
 El benchmark usa un autómata celular determinista de ocho vecinos, con grilla,
@@ -45,7 +60,7 @@ resultados de la implementación nueva.
 Requisitos: Bash, GCC con OpenMP y una instalación MPI con `mpicc` y `mpirun`.
 
 ```bash
-bash scripts/benchmark.sh
+./scripts/benchmark.sh
 ```
 
 El script compila los tres binarios, verifica primero la equivalencia exacta en
@@ -88,7 +103,7 @@ mismo script y deja el CSV en `results/` del host.
 
 ### Informe y resultados entregados
 
-El informe está en `docs/informe-final-tel420.pdf`. El CSV en
+El informe está en `docs/informe-final-equipo07.pdf`. El CSV en
 `results/parallel_benchmark.csv` corresponde a una ejecución posterior de
 Docker Compose con la configuración predeterminada del script (tres
 repeticiones). No debe confundirse con la Tabla 2 del informe, que documenta

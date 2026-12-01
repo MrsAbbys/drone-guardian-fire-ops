@@ -90,8 +90,11 @@ if [[ -n "${MPI_EXTRA_ARGS_TEXT:-}" ]]; then
 	read -r -a MPI_EXTRA_ARGS <<< "$MPI_EXTRA_ARGS_TEXT"
 fi
 MPI_VERSION="$("$MPI_RUNNER" --version 2>&1 || true)"
-if [[ "$(id -u)" -eq 0 && "$MPI_VERSION" == *"Open MPI"* ]]; then
-	MPI_EXTRA_ARGS+=(--allow-run-as-root --oversubscribe)
+if [[ "$MPI_VERSION" == *"Open MPI"* ]]; then
+	MPI_EXTRA_ARGS+=(--oversubscribe)
+	if [[ "$(id -u)" -eq 0 ]]; then
+		MPI_EXTRA_ARGS+=(--allow-run-as-root)
+	fi
 fi
 
 printf 'Validando resultados exactos en grilla %s, pasos %s...\n' \
