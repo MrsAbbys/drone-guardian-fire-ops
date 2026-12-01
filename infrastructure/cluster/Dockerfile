@@ -17,6 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     openssh-server \
     openssh-client \
     rsync \
+    time \
     htop \
     iputils-ping \
     net-tools python3 \
