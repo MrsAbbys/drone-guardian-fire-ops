@@ -148,7 +148,7 @@ con 4 y 12 procesos. `mpiuser` tiene SSH sin contraseña hacia los otros nodos:
 mkdir -p /workspace/.build/hito2
 mpicc /workspace/scripts/smoke_test.c -o /workspace/.build/hito2/smoke_test
 su - mpiuser
-mpirun --hostfile /workspace/infrastructure/cluster/hosts -np 4 /workspace/.build/hito2/smoke_test
+mpirun --hostfile /workspace/infrastructure/cluster/hosts --map-by node -np 4 /workspace/.build/hito2/smoke_test
 mpirun --hostfile /workspace/infrastructure/cluster/hosts -np 12 /workspace/.build/hito2/smoke_test
 ```
 
