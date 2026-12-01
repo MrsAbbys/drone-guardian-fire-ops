@@ -124,6 +124,46 @@ sbatch infrastructure/slurm/benchmark.sbatch
 El ejemplo no demuestra que este repositorio se haya ejecutado en un clúster
 Slurm ni que se hayan usado nodos físicos independientes.
 
+## Clúster de 3 nodos (Hito 2)
+
+Esta configuración histórica levanta tres contenedores en **una sola PC**; no
+son tres equipos físicos. El equipo reportado para esta demostración es un
+Ryzen 5 5600G con 13,8 GiB de RAM, recursos que comparten los contenedores.
+Slurm y un clúster multinodo físico no fueron validados.
+
+Desde una terminal con Docker Compose iniciado:
+
+```bash
+git clone --branch fix-restaurar-hito2 https://github.com/MrsAbbys/drone-guardian-fire-ops.git
+cd drone-guardian-fire-ops
+docker compose -f infrastructure/cluster/docker-compose.yml up -d
+docker compose -f infrastructure/cluster/docker-compose.yml ps
+docker compose -f infrastructure/cluster/docker-compose.yml exec fireops-master bash
+```
+
+Dentro del master, compila el smoke test en el directorio compartido y ejecútalo
+con 4 y 12 procesos. `mpiuser` tiene SSH sin contraseña hacia los otros nodos:
+
+```bash
+mkdir -p /workspace/.build/hito2
+mpicc /workspace/scripts/smoke_test.c -o /workspace/.build/hito2/smoke_test
+su - mpiuser
+mpirun --hostfile /workspace/infrastructure/cluster/hosts --map-by node -np 4 /workspace/.build/hito2/smoke_test
+mpirun --hostfile /workspace/infrastructure/cluster/hosts -np 12 /workspace/.build/hito2/smoke_test
+```
+
+La carpeta `src/hito2/` conserva los fuentes recuperados del commit histórico
+`39170c3862429b6b53b20f0365ef7e4bf973962f`. Las tres variantes de Hito 2 usan
+cuatro vecinos ortogonales, viento, consumo de 15 unidades de combustible por
+paso y umbral de calor `1.2`. En la prueba de 600×600 y 150 pasos, secuencial,
+OpenMP (1/2/4/8 hilos) y MPI (2/4/6 procesos) produjeron 10440 celdas consumidas
+y 1036 focos activos. Esta comparación verifica los conteos agregados para ese
+caso; no es una comparación celda por celda para todos los parámetros.
+
+No se deben confundir con el benchmark de Hito 3 en `src/sequential/` y
+`src/parallel/`: ese modelo usa ocho vecinos, sin viento y una duración de
+combustión de cuatro pasos.
+
 ## Juego y pruebas
 
 Las pruebas Godot se ejecutan con Godot 4.7:
