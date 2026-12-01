@@ -124,6 +124,42 @@ sbatch infrastructure/slurm/benchmark.sbatch
 El ejemplo no demuestra que este repositorio se haya ejecutado en un clúster
 Slurm ni que se hayan usado nodos físicos independientes.
 
+## Clúster de 3 nodos (Hito 2)
+
+Esta configuración histórica levanta tres contenedores en **una sola PC**; no
+son tres equipos físicos. El equipo reportado para esta demostración es un
+Ryzen 5 5600G con 13,8 GiB de RAM, recursos que comparten los contenedores.
+Slurm y un clúster multinodo físico no fueron validados.
+
+Desde una terminal con Docker Compose iniciado:
+
+```bash
+git clone https://github.com/MrsAbbys/drone-guardian-fire-ops.git
+cd drone-guardian-fire-ops
+docker compose -f infrastructure/cluster/docker-compose.yml up -d --build
+docker compose -f infrastructure/cluster/docker-compose.yml ps
+docker compose -f infrastructure/cluster/docker-compose.yml exec fireops-master bash
+```
+
+Dentro del master, compila el smoke test en el directorio compartido y ejecútalo
+con 4 y 12 procesos. `mpiuser` tiene SSH sin contraseña hacia los otros nodos:
+
+```bash
+mkdir -p /workspace/.build/hito2
+mpicc /workspace/scripts/smoke_test.c -o /workspace/.build/hito2/smoke_test
+su - mpiuser
+mpirun --hostfile /workspace/infrastructure/cluster/hosts -np 4 /workspace/.build/hito2/smoke_test
+mpirun --hostfile /workspace/infrastructure/cluster/hosts -np 12 /workspace/.build/hito2/smoke_test
+```
+
+La carpeta `src/hito2/` conserva los fuentes recuperados del commit histórico.
+No se deben confundir con el benchmark de Hito 3 en `src/sequential/` y
+`src/parallel/`: el modelo de Hito 3 usa ocho vecinos sin viento. En los fuentes
+restaurados de Hito 2, el secuencial y OpenMP incorporan viento y consultan ocho
+vecinos (incluidas las diagonales), mientras que la implementación MPI incorpora
+viento y consulta cuatro vecinos ortogonales. Por tanto, las tres versiones de
+Hito 2 no son exactamente el mismo stencil.
+
 ## Juego y pruebas
 
 Las pruebas Godot se ejecutan con Godot 4.7:
