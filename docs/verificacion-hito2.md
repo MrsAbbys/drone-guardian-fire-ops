@@ -166,48 +166,69 @@ Se repitieron ambos tamaños con el hostfile LF de la rama y pasaron. También h
 
 ## 4. Compilación, tiempos y conteos
 
-Se compilaron las tres fuentes restauradas dentro del master:
+Las fuentes secuencial y OpenMP fueron seleccionadas por historial y resultados
+del commit `39170c3862429b6b53b20f0365ef7e4bf973962f` (Moico1, 2026-11-11).
+El CSV y el informe técnico que existen en ese mismo commit registran
+`T_1=0.117626` s para 600×600 y 150 pasos. En la repetición actual dentro del
+contenedor se observó otro tiempo; son mediciones individuales y no se
+interpretan como una igualdad de rendimiento entre máquinas.
+
+Se compilaron las tres fuentes seleccionadas dentro del master:
 
 ```text
-gcc -O3 -Wall -Wextra -o /workspace/.build/hito2/fire_sim_seq /workspace/src/hito2/sequential/fire_sim_seq.c -lm
-gcc -O3 -Wall -Wextra -fopenmp -o /workspace/.build/hito2/fire_sim_omp /workspace/src/hito2/parallel/fire_sim_omp.c -lm
-mpicc -O3 -Wall -Wextra -o /workspace/.build/hito2/fire_sim_mpi /workspace/src/hito2/parallel/fire_sim_mpi.c
-Resultado: los tres comandos terminaron con exit 0.
+docker compose -f infrastructure/cluster/docker-compose.yml exec fireops-master gcc -O3 -Wall -Wextra -o /tmp/worktree-fire-sim-seq /workspace/src/hito2/sequential/fire_sim_seq.c -lm
+docker compose -f infrastructure/cluster/docker-compose.yml exec fireops-master gcc -O3 -Wall -Wextra -fopenmp -o /tmp/worktree-fire-sim-omp /workspace/src/hito2/parallel/fire_sim_omp.c -lm
+docker compose -f infrastructure/cluster/docker-compose.yml exec fireops-master mpicc -O3 -Wall -Wextra -o /tmp/worktree-fire-sim-mpi /workspace/src/hito2/parallel/fire_sim_mpi.c
+docker compose -f infrastructure/cluster/docker-compose.yml exec fireops-worker1 mpicc -O3 -Wall -Wextra -o /tmp/worktree-fire-sim-mpi /workspace/src/hito2/parallel/fire_sim_mpi.c
+docker compose -f infrastructure/cluster/docker-compose.yml exec fireops-worker2 mpicc -O3 -Wall -Wextra -o /tmp/worktree-fire-sim-mpi /workspace/src/hito2/parallel/fire_sim_mpi.c
+Resultado: los cinco comandos terminaron con exit 0.
 ```
 
 Entradas: grilla `600 x 600`, `150` pasos; viento predeterminado `(0.500, 0.500)`, gradiente `0.000`. Cada medición es una ejecución; los tiempos son los impresos por cada programa.
 
-| Versión | Unidades | Tiempo (s) | Celdas consumidas | Focos activos |
+Secuencial se ejecutó como `/tmp/worktree-fire-sim-seq 600 150`. OpenMP se
+ejecutó con `OMP_NUM_THREADS=1,2,4,8` y los mismos argumentos. MPI se ejecutó
+por separado con `mpirun --hostfile /workspace/infrastructure/cluster/hosts
+-np 2`, `-np 4` y `-np 6`, también con `600 150`.
+
+| Versión | Unidades | Tiempo actual (s) | Celdas consumidas | Focos activos |
 |---|---:|---:|---:|---:|
-| Secuencial | 1 | 0.444054 | 3 | 688 |
-| OpenMP | 1 hilo | 0.421223 | 3 | 688 |
-| OpenMP | 2 hilos | 0.257540 | 3 | 688 |
-| OpenMP | 4 hilos | 0.175141 | 3 | 688 |
-| OpenMP | 8 hilos | 0.110846 | 3 | 688 |
-| MPI | 2 procesos | 0.083574 | 10440 | 1036 |
-| MPI | 4 procesos | 0.071984 | 10440 | 1036 |
-| MPI | 6 procesos | 0.057754 | 10440 | 1036 |
+| Secuencial | 1 | 0.155579 | 10440 | 1036 |
+| OpenMP | 1 hilo | 0.122549 | 10440 | 1036 |
+| OpenMP | 2 hilos | 0.079553 | 10440 | 1036 |
+| OpenMP | 4 hilos | 0.052256 | 10440 | 1036 |
+| OpenMP | 8 hilos | 0.053777 | 10440 | 1036 |
+| MPI | 2 procesos | 0.078309 | 10440 | 1036 |
+| MPI | 4 procesos | 0.060416 | 10440 | 1036 |
+| MPI | 6 procesos | 0.055294 | 10440 | 1036 |
 
 Salidas representativas del programa:
 
 ```text
-[RESULTADOS T_1] / Tiempo Secuencial (T_1): 0.444054 segundos
-Celdas Consumidas: 3 | Focos Activos: 688
+[RESULTADOS T_1] / Tiempo Secuencial (T_1): 0.155579 segundos
+Celdas Consumidas: 10440 | Focos Activos: 1036
 
-[RESULTADOS OPENMP T_p] / Tiempo Paralelo (T_p): 0.110846 segundos (8 hilos)
-Celdas Consumidas: 3 | Focos Activos: 688
+[RESULTADOS OPENMP T_p] / Tiempo Paralelo (T_p): 0.053777 segundos (8 hilos)
+Celdas Consumidas: 10440 | Focos Activos: 1036
 
 [DRONE GUARDIAN: FIRE OPS] Motor Distribuido OpenMPI
 Grilla: 600 x 600 | Pasos: 150 | Procesos Clúster: 6
-Tiempo Distribuido (T_p): 0.057754 segundos
+Tiempo Distribuido (T_p): 0.055294 segundos
 Celdas Consumidas: 10440 | Focos Activos: 1036
 ```
 
 **Comparación de correctitud:**
 
-- **Secuencial vs. OpenMP: CUMPLE en esta prueba.** Las cuatro configuraciones OpenMP dieron los mismos conteos finales que la referencia secuencial: `3` consumidas y `688` activas.
-- **MPI vs. secuencial/OpenMP: FALLA equivalencia.** MPI dio `10440` consumidas y `1036` activas en 2, 4 y 6 procesos; los conteos no coinciden con `3` y `688`.
-- **Causa observada en el código:** secuencial/OpenMP recorren ocho vecinos e incorporan una regla probabilística con viento; MPI usa cuatro vecinos ortogonales (Von Neumann), viento y umbral de calor. No son el mismo modelo numérico. Por ello, sus tiempos no deben presentarse como una comparación de aceleración de algoritmos equivalentes.
+- **Secuencial, OpenMP y MPI: mismos conteos agregados en esta prueba.** Las ocho ejecuciones produjeron `10440` celdas consumidas y `1036` focos activos.
+- Las fuentes secuencial/OpenMP elegidas usan el mismo modelo que el MPI restaurado en esta configuración: cuatro vecinos ortogonales, viento, consumo de 15 unidades de combustible por paso y umbral de calor `1.2`.
+- Se buscaron todas las versiones del historial de las fuentes originales. `4a776c7` también produjo esos conteos; `39170c3` y `5548e2d` contienen el mismo contenido de fuente y coinciden con el CSV/informe histórico que registra `T_1=0.117626` s. Se seleccionó `39170c3`. La versión posterior `35e3251` produjo `3` consumidas y `688` activas; `4fff7c6` eliminó esos archivos.
+- Esta comprobación compara los conteos finales impresos, no el estado de cada celda ni todos los tamaños/parámetros posibles.
+
+| Fuente candidata | Ejecución secuencial | OpenMP, 1 hilo | Resultado |
+|---|---|---|---|
+| `4a776c7` (2026-11-10, Moico1) | 10440/1036, 0.120725 s | 10440/1036, 0.097211 s | Coincide en conteos; versión anterior. |
+| `39170c3` (2026-11-11, Moico1); mismo blob que `5548e2d` (2026-11-25, Abigail) | 10440/1036, 0.155579 s | 10440/1036, 0.122549 s | Seleccionada; su commit incluye el informe/CSV original con `T_1=0.117626` s. |
+| `35e3251` (2026-11-26, Abigail) | 3/688, 0.471506 s | 3/688, 0.421768 s | No coincide con el Hito 2 reportado. |
 
 ## 5. Huella de memoria
 
@@ -228,11 +249,11 @@ Máximo RSS observado con `/usr/bin/time -v`:
 
 | Programa/configuración | Maximum resident set size |
 |---|---:|
-| Secuencial | 10504 KiB |
-| OpenMP 1 hilo | 10988 KiB |
-| OpenMP 2 hilos | 10832 KiB |
-| OpenMP 4 hilos | 10696 KiB |
-| OpenMP 8 hilos | 10812 KiB |
+| Secuencial | 10056 KiB |
+| OpenMP 1 hilo | 10384 KiB |
+| OpenMP 2 hilos | 10320 KiB |
+| OpenMP 4 hilos | 10360 KiB |
+| OpenMP 8 hilos | 10380 KiB |
 
 Para MPI se envolvió cada rank individualmente con `/usr/bin/time -v`; los valores son por proceso, no el total del contenedor:
 
@@ -290,8 +311,7 @@ El clúster probado es contenerizado y corre en el mismo host Docker. Esta compr
 | DNS, ping y SSH | CUMPLE | Ping 0% pérdida; SSH BatchMode devolvió ambos hostnames | Nada en la ejecución final. |
 | GCC/G++, OpenMP y Open MPI | CUMPLE | GCC/G++ 13.3.0, Open MPI 4.1.6, `_OPENMP 201511` | `/usr/bin/time` faltaba al inicio; añadido al Dockerfile y reconstruido. |
 | Smoke test MPI, 4 y 12 ranks | CUMPLE | Exit 0; ranks distribuidos por master/worker1/worker2 | Hostfile CRLF falló; corregido con LF persistente. |
-| Secuencial vs. OpenMP | CUMPLE en esta muestra | Ambas versiones: 3 consumidas, 688 activas | Solo una ejecución por configuración. |
-| MPI equivalente a secuencial/OpenMP | FALLA | MPI: 10440 consumidas, 1036 activas | Stencil/regla diferente: 4 vecinos ortogonales en MPI frente a 8 en secuencial/OpenMP. |
+| Conteos secuencial/OpenMP/MPI | CUMPLE en esta muestra | Todas las configuraciones: 10440 consumidas, 1036 activas | Se compararon conteos agregados, no el estado celda por celda ni otros parámetros. |
 | Memoria y RSS | CUMPLE | `sizeof(Cell)=12`; `/usr/bin/time -v` en seq, OMP y cada rank MPI | RSS incluye runtimes; no es solo la grilla. |
 | CPU durante MPI y docker stats | CUMPLE | 200.01%, 200.55%, 200.69% durante ejecución activa | Carga de estrés de 4200×4200 y 3000 pasos, no el caso de 600×600. |
 | Archivos protegidos de main | CUMPLE | `git diff --quiet main -- docker-compose.yml scripts/benchmark.sh` | Ninguno. |

@@ -134,7 +134,7 @@ Slurm y un clúster multinodo físico no fueron validados.
 Desde una terminal con Docker Compose iniciado:
 
 ```bash
-git clone https://github.com/MrsAbbys/drone-guardian-fire-ops.git
+git clone --branch fix-restaurar-hito2 https://github.com/MrsAbbys/drone-guardian-fire-ops.git
 cd drone-guardian-fire-ops
 docker compose -f infrastructure/cluster/docker-compose.yml up -d --build
 docker compose -f infrastructure/cluster/docker-compose.yml ps
@@ -152,13 +152,17 @@ mpirun --hostfile /workspace/infrastructure/cluster/hosts --map-by node -np 4 /w
 mpirun --hostfile /workspace/infrastructure/cluster/hosts -np 12 /workspace/.build/hito2/smoke_test
 ```
 
-La carpeta `src/hito2/` conserva los fuentes recuperados del commit histórico.
+La carpeta `src/hito2/` conserva los fuentes recuperados del commit histórico
+`39170c3862429b6b53b20f0365ef7e4bf973962f`. Las tres variantes de Hito 2 usan
+cuatro vecinos ortogonales, viento, consumo de 15 unidades de combustible por
+paso y umbral de calor `1.2`. En la prueba de 600×600 y 150 pasos, secuencial,
+OpenMP (1/2/4/8 hilos) y MPI (2/4/6 procesos) produjeron 10440 celdas consumidas
+y 1036 focos activos. Esta comparación verifica los conteos agregados para ese
+caso; no es una comparación celda por celda para todos los parámetros.
+
 No se deben confundir con el benchmark de Hito 3 en `src/sequential/` y
-`src/parallel/`: el modelo de Hito 3 usa ocho vecinos sin viento. En los fuentes
-restaurados de Hito 2, el secuencial y OpenMP incorporan viento y consultan ocho
-vecinos (incluidas las diagonales), mientras que la implementación MPI incorpora
-viento y consulta cuatro vecinos ortogonales. Por tanto, las tres versiones de
-Hito 2 no son exactamente el mismo stencil.
+`src/parallel/`: ese modelo usa ocho vecinos, sin viento y una duración de
+combustión de cuatro pasos.
 
 ## Juego y pruebas
 
