@@ -51,6 +51,14 @@ func _probar_puntuacion() -> void:
 			"datos": _datos_mision(true, 5.0, 419.0, 100.0),
 		},
 	]
+	var control_sin_aterrizaje := _datos_mision(true, 5.0, 450.0, 100.0)
+	control_sin_aterrizaje["aterrizo_en_base"] = false
+	control_sin_aterrizaje["motivo"] = "incendio_controlado"
+	casos.append({
+		"nombre": "incendio controlado sin aterrizaje",
+		"esperado": 2.5,
+		"datos": control_sin_aterrizaje,
+	})
 	var correcto: bool = true
 	for caso: Dictionary in casos:
 		var obtenido: float = float(
@@ -79,6 +87,17 @@ func _probar_puntuacion() -> void:
 		push_error(
 			"Una misión agotada por tiempo debía otorgar 0 puntos y otorgó %d."
 			% puntos_por_tiempo_agotado
+		)
+		correcto = false
+	var puntos_por_combustible_agotado: int = int(resultados.call(
+		"_calcular_puntos_ganados",
+		{"motivo": "combustible_agotado", "focos_apagados": 6},
+		3.0
+	))
+	if puntos_por_combustible_agotado != 0:
+		push_error(
+			"Una misión agotada por combustible debía otorgar 0 puntos y otorgó %d."
+			% puntos_por_combustible_agotado
 		)
 		correcto = false
 	resultados.free()

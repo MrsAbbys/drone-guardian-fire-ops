@@ -8,6 +8,7 @@ var _difficulty_spread_multiplier: float = 1.0
 var _difficulty_consumption_multiplier: float = 1.0
 var _difficulty_is_high: bool = false
 var _cantidad_focos_iniciales: int = 5
+var _duracion_mision_segundos: float = 600.0
 var _duracion_calentamiento: float = 5.0
 var _agua_por_celda: float = 100.0
 var _duracion_enfriamiento: float = 18.0
@@ -30,47 +31,51 @@ func prepare_launch(difficulty: String, wind: String) -> void:
 	_difficulty_is_high = false
 	match difficulty_key:
 		"easy", "baja", "low":
-			_difficulty_spread_multiplier = 0.75
+			_difficulty_spread_multiplier = 0.9
 			_difficulty_consumption_multiplier = 0.75
 			_cantidad_focos_iniciales = 3
-			_duracion_calentamiento = 8.0
-			_agua_por_celda = 70.0
-			_duracion_enfriamiento = 18.0
-			_intervalo_chispas_min = 12.0
-			_intervalo_chispas_max = 16.0
-			_probabilidad_salto_chispa = 0.35
+			_duracion_mision_segundos = 420.0
+			_duracion_calentamiento = 4.5
+			_agua_por_celda = 40.0
+			_duracion_enfriamiento = 16.0
+			_intervalo_chispas_min = 9.0
+			_intervalo_chispas_max = 13.0
+			_probabilidad_salto_chispa = 0.4
 		"hard", "alta", "high":
-			_difficulty_spread_multiplier = 1.3
+			_difficulty_spread_multiplier = 1.25
 			_difficulty_consumption_multiplier = 1.3
 			_difficulty_is_high = true
 			_cantidad_focos_iniciales = 7
+			_duracion_mision_segundos = 180.0
 			_duracion_calentamiento = 3.5
-			_agua_por_celda = 140.0
+			_agua_por_celda = 60.0
 			_duracion_enfriamiento = 8.0
-			_intervalo_chispas_min = 2.5
-			_intervalo_chispas_max = 4.0
-			_probabilidad_salto_chispa = 0.45
+			_intervalo_chispas_min = 5.0
+			_intervalo_chispas_max = 7.0
+			_probabilidad_salto_chispa = 0.6
 		"normal", "standard", "estandar", "estándar", "media", "medium":
-			_difficulty_spread_multiplier = 1.0
+			_difficulty_spread_multiplier = 1.1
 			_difficulty_consumption_multiplier = 1.0
 			_cantidad_focos_iniciales = 5
-			_duracion_calentamiento = 5.0
-			_agua_por_celda = 100.0
-			_duracion_enfriamiento = 18.0
+			_duracion_mision_segundos = 300.0
+			_duracion_calentamiento = 4.0
+			_agua_por_celda = 50.0
+			_duracion_enfriamiento = 12.0
 			_intervalo_chispas_min = 6.0
-			_intervalo_chispas_max = 10.0
-			_probabilidad_salto_chispa = 0.45
+			_intervalo_chispas_max = 9.0
+			_probabilidad_salto_chispa = 0.5
 		_:
 			push_warning("Dificultad desconocida '%s'; se usará la estándar." % difficulty)
-			_difficulty_spread_multiplier = 1.0
+			_difficulty_spread_multiplier = 1.1
 			_difficulty_consumption_multiplier = 1.0
 			_cantidad_focos_iniciales = 5
-			_duracion_calentamiento = 5.0
-			_agua_por_celda = 100.0
-			_duracion_enfriamiento = 18.0
+			_duracion_mision_segundos = 300.0
+			_duracion_calentamiento = 4.0
+			_agua_por_celda = 50.0
+			_duracion_enfriamiento = 12.0
 			_intervalo_chispas_min = 6.0
-			_intervalo_chispas_max = 10.0
-			_probabilidad_salto_chispa = 0.45
+			_intervalo_chispas_max = 9.0
+			_probabilidad_salto_chispa = 0.5
 	var wind_key: String = wind.strip_edges().to_lower()
 	_usar_clima_real = false
 	match wind_key:
@@ -115,6 +120,10 @@ func cancel() -> void:
 
 func usa_clima_real() -> bool:
 	return _usar_clima_real
+
+
+func obtener_duracion_mision_segundos() -> float:
+	return _duracion_mision_segundos
 
 
 func apply_to_configuration(configuration: Resource) -> Resource:
@@ -192,6 +201,9 @@ func apply_to_configuration(configuration: Resource) -> Resource:
 	if not _ajustar_perfil_bosque(adjusted):
 		_pending = false
 		return null
+	if not _ajustar_combustible_por_duracion(adjusted):
+		_pending = false
+		return null
 	_pending = false
 	return adjusted
 
@@ -219,15 +231,49 @@ func _ajustar_perfil_bosque(configuration: ConfiguracionGrillaIncendio) -> bool:
 	if _difficulty_is_high:
 		perfil_ajustado.set(
 			"calor_umbral",
-			maxf(float(perfil_ajustado.get("calor_umbral")) * 0.75, 20.0)
+			maxf(float(perfil_ajustado.get("calor_umbral")) * 0.85, 20.0)
 		)
 		perfil_ajustado.set(
 			"tasa_ignicion",
-			clampf(float(perfil_ajustado.get("tasa_ignicion")) * 1.35, 0.0, 1.0)
+			clampf(float(perfil_ajustado.get("tasa_ignicion")) * 1.15, 0.0, 1.0)
 		)
 		perfil_ajustado.set(
 			"duracion_mojado",
 			minf(float(perfil_ajustado.get("duracion_mojado")), 4.0)
 		)
 	configuration.set("perfil_bosque_seco", perfil_ajustado)
+	return true
+
+
+func _ajustar_combustible_por_duracion(
+	configuration: ConfiguracionGrillaIncendio
+) -> bool:
+	var campos_combustible: Array[Dictionary] = [
+		{"perfil": "perfil_bosque_seco", "combustible": "combustible_bosque"},
+		{"perfil": "perfil_pastizal", "combustible": "combustible_pastizal"},
+		{"perfil": "perfil_vivienda", "combustible": "combustible_vivienda"},
+	]
+	for campos: Dictionary in campos_combustible:
+		var perfil: Variant = configuration.get(str(campos["perfil"]))
+		if (
+			not is_instance_valid(perfil)
+			or perfil.get_script() != SCRIPT_PERFIL_COMBUSTIBLE
+		):
+			push_error(
+				"MissionLaunchOptions requiere un perfil válido: %s."
+				% str(campos["perfil"])
+			)
+			return false
+		var tasa_consumo: float = float(perfil.get("tasa_consumo"))
+		if not is_finite(tasa_consumo) or tasa_consumo < 0.0:
+			push_error(
+				"El perfil %s tiene una tasa de consumo inválida."
+				% str(campos["perfil"])
+			)
+			return false
+		if tasa_consumo > 0.0:
+			configuration.set(
+				str(campos["combustible"]),
+				tasa_consumo * _duracion_mision_segundos
+			)
 	return true

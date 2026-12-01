@@ -43,7 +43,7 @@ func _ready() -> void:
 	add_child(_vista_marcadores)
 
 	FireGridServer.celdas_modificadas.connect(_al_modificarse_celdas)
-	FireGridServer.estado_inicial.connect(_al_estado_inicial)
+	FireGridServer.grilla_configurada.connect(_al_configurarse_grilla)
 	_temporizador = Timer.new()
 	_temporizador.name = "TemporizadorMinimapa"
 	_temporizador.wait_time = INTERVALO_REDIBUJO
@@ -56,10 +56,10 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if FireGridServer.celdas_modificadas.is_connected(_al_modificarse_celdas):
 		FireGridServer.celdas_modificadas.disconnect(_al_modificarse_celdas)
-	if FireGridServer.estado_inicial.is_connected(_al_estado_inicial):
-		FireGridServer.estado_inicial.disconnect(_al_estado_inicial)
+	if FireGridServer.grilla_configurada.is_connected(_al_configurarse_grilla):
+		FireGridServer.grilla_configurada.disconnect(_al_configurarse_grilla)
 
-func _al_estado_inicial(_datos: PackedByteArray) -> void:
+func _al_configurarse_grilla() -> void:
 	_inicializar_imagen()
 
 func _inicializar_imagen() -> void:
@@ -165,29 +165,18 @@ func _actualizar_capa_marcadores() -> void:
 		if posicion_objetivo is Vector3:
 			_dibujar_marcador(posicion_objetivo, Color("#ffe45b"), 2.0)
 
-	var drones: Dictionary = NetworkManager.obtener_drones_por_id()
-	for id_variant in drones.keys():
-		var dron: Variant = drones[id_variant]
+	for dron in get_tree().get_nodes_in_group("jugador"):
 		if is_instance_valid(dron) and dron is Node3D:
-			var color: Color = Color("#54e6ff")
-			var datos: Dictionary = NetworkManager.jugadores.get(int(id_variant), {})
-			if datos.has("equipo"):
-				color = _color_equipo(str(datos["equipo"]))
-			_dibujar_marcador((dron as Node3D).global_position, color, 4.0)
-			_dibujar_marcador((dron as Node3D).global_position, Color.WHITE, 1.5)
-	if drones.is_empty() and not multiplayer.has_multiplayer_peer():
-		for dron in get_tree().get_nodes_in_group("jugador"):
-			if is_instance_valid(dron) and dron is Node3D:
-				_dibujar_marcador(
-					(dron as Node3D).global_position,
-					Color("#54e6ff"),
-					4.0
-				)
-				_dibujar_marcador(
-					(dron as Node3D).global_position,
-					Color.WHITE,
-					1.5
-				)
+			_dibujar_marcador(
+				(dron as Node3D).global_position,
+				Color("#54e6ff"),
+				4.0
+			)
+			_dibujar_marcador(
+				(dron as Node3D).global_position,
+				Color.WHITE,
+				1.5
+			)
 	_textura_marcadores.update(_imagen_marcadores)
 
 func _dibujar_marcador(posicion: Vector3, color: Color, radio: float) -> void:
@@ -246,15 +235,3 @@ func _color_estado(estado: int, tipo_combustible: int) -> Color:
 			return COLOR_SIN_COMBUSTIBLE
 		_:
 			return COLOR_SANO
-
-func _color_equipo(equipo: String) -> Color:
-	var indice := absi(equipo.hash()) % 6
-	var colores: Array[Color] = [
-		Color("#54e6ff"),
-		Color("#ffa943"),
-		Color("#d47bff"),
-		Color("#83e36a"),
-		Color("#ff7190"),
-		Color("#f2e85b"),
-	]
-	return colores[indice]

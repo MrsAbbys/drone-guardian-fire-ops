@@ -1,0 +1,8 @@
+services:
+  fireops-benchmark:
+    build:
+      context: .
+      dockerfile: infrastructure/hpc/Dockerfile
+    volumes:
+      - ./results:/workspace/results
+    command: ["./scripts/benchmark.sh"]

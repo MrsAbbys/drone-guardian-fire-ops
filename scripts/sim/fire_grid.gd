@@ -58,7 +58,6 @@ var _frente_siguiente: PackedInt32Array = PackedInt32Array()
 var _conteo_estados: PackedInt32Array = PackedInt32Array()
 var _conteo_combustible_por_tipo: PackedInt32Array = PackedInt32Array()
 var _conteo_quemadas_por_tipo: PackedInt32Array = PackedInt32Array()
-var _ultimas_celdas_con_agua: PackedInt32Array = PackedInt32Array()
 var _ultimas_celdas_apagadas: PackedInt32Array = PackedInt32Array()
 var _deltas: Array = []
 var _perfiles: Dictionary = {}
@@ -314,7 +313,6 @@ func paso(delta_sim: float, viento: Vector2) -> void:
 		_paso_tick(viento)
 
 func aplicar_agua(pos_mundo: Vector2, radio: float, cantidad: float) -> int:
-	_ultimas_celdas_con_agua.clear()
 	_ultimas_celdas_apagadas.clear()
 	if radio < 0.0 or cantidad <= 0.0:
 		return 0
@@ -348,7 +346,6 @@ func aplicar_agua(pos_mundo: Vector2, radio: float, cantidad: float) -> int:
 				_agua_recibida[indice] += aplicado
 				presupuesto -= aplicado
 				if aplicado > 0.0:
-					_ultimas_celdas_con_agua.append(indice)
 					if era_ardiendo:
 						var pasos_intensidad: int = (
 							floori(_agua_recibida[indice]) - floori(agua_anterior)
@@ -364,9 +361,6 @@ func aplicar_agua(pos_mundo: Vector2, radio: float, cantidad: float) -> int:
 				if presupuesto <= 0.0:
 					return apagadas
 	return apagadas
-
-func obtener_ultimas_celdas_con_agua() -> PackedInt32Array:
-	return _ultimas_celdas_con_agua.duplicate()
 
 func obtener_ultimas_celdas_apagadas() -> PackedInt32Array:
 	return _ultimas_celdas_apagadas.duplicate()
@@ -386,211 +380,6 @@ func obtener_deltas() -> Array:
 	var resultado: Array = _deltas.duplicate(true)
 	_deltas.clear()
 	return resultado
-
-func aplicar_deltas_remotos(deltas: PackedInt32Array) -> bool:
-	if deltas.size() % 2 != 0:
-		push_error("FireGrid recibió un paquete de deltas incompleto.")
-		return false
-	for indice_par in range(0, deltas.size(), 2):
-		var indice := deltas[indice_par]
-		var nuevo_estado := deltas[indice_par + 1]
-		if indice < 0 or indice >= estado.size() or nuevo_estado < SANO or nuevo_estado > MOJADO:
-			push_error("FireGrid recibió un delta fuera de rango.")
-			return false
-	for indice_par in range(0, deltas.size(), 2):
-		var indice := deltas[indice_par]
-		var nuevo_estado := deltas[indice_par + 1]
-		if nuevo_estado == ARDIENDO and estado[indice] == ARDIENDO:
-			# Repeated burning-state pairs carry integer water-progress steps to clients.
-			_agua_recibida[indice] = minf(
-				_agua_recibida[indice] + 1.0,
-				agua_por_celda_extincion
-			)
-			_deltas.append([indice, ARDIENDO])
-		else:
-			_cambiar_estado(indice, nuevo_estado)
-	_reconstruir_frentes()
-	return true
-
-func serializar_completo() -> PackedByteArray:
-	var datos: Dictionary = {
-		"version": 4,
-		"origen": origen,
-		"tamano_celdas": tamano_celdas,
-		"semilla": semilla,
-		"estado": estado,
-		"combustible": combustible,
-		"humedad": humedad,
-		"altura": altura,
-		"tipo_combustible": tipo_combustible,
-		"critico": critico,
-		"tipo_objetivo_critico": tipo_objetivo_critico,
-		"temperatura": temperatura,
-		"tiempo_ardiendo": _tiempo_ardiendo,
-		"velocidad_propagacion": velocidad_propagacion,
-		"celdas_que_ardieron": celdas_que_ardieron,
-		"tiempo_mojado": _tiempo_mojado,
-		"agua_recibida": _agua_recibida,
-		"frente": _frente,
-		"frente_mojado": _frente_mojado,
-		"rng_state": _rng.state,
-		"acumulador": _acumulador,
-		"deltas": _deltas,
-	}
-	return var_to_bytes(datos)
-
-func cargar_completo(datos: PackedByteArray) -> bool:
-	var valor_contenido: Variant = bytes_to_var(datos)
-	if not valor_contenido is Dictionary:
-		push_error("FireGrid no pudo cargar el estado serializado: formato inválido.")
-		return false
-	var contenido: Dictionary = valor_contenido
-	var version: int = int(contenido.get("version", -1))
-	if version < 2 or version > 4:
-		push_error("FireGrid no reconoce la versión del estado serializado.")
-		return false
-	if not contenido.get("origen") is Vector2 or not contenido.get("tamano_celdas") is Vector2i:
-		push_error("FireGrid no pudo cargar origen o dimensiones inválidas.")
-		return false
-
-	var nuevo_origen: Vector2 = contenido["origen"]
-	var nuevo_tamano: Vector2i = contenido["tamano_celdas"]
-	if nuevo_tamano.x <= 0 or nuevo_tamano.y <= 0:
-		push_error("FireGrid no pudo cargar dimensiones de celda inválidas.")
-		return false
-	var cantidad_celdas := nuevo_tamano.x * nuevo_tamano.y
-	var estado_nuevo: Variant = contenido.get("estado")
-	var combustible_nuevo: Variant = contenido.get("combustible")
-	var humedad_nueva: Variant = contenido.get("humedad")
-	var altura_nueva: Variant = contenido.get("altura")
-	var tipos_nuevos: Variant = contenido.get("tipo_combustible")
-	var criticos_nuevos: Variant = contenido.get("critico", PackedByteArray())
-	var tipos_criticos_nuevos: Variant = contenido.get("tipo_objetivo_critico", PackedByteArray())
-	var temperatura_nueva: Variant = contenido.get("temperatura")
-	var tiempo_ardiendo_nuevo: Variant = contenido.get("tiempo_ardiendo")
-	var historial_nuevo: Variant = contenido.get("celdas_que_ardieron")
-	var mojado_nuevo: Variant = contenido.get("tiempo_mojado")
-	var agua_nueva: Variant = contenido.get("agua_recibida")
-	var frente_nuevo: Variant = contenido.get("frente")
-	var frente_mojado_nuevo: Variant = contenido.get("frente_mojado")
-	var deltas_nuevos: Variant = contenido.get("deltas", [])
-	if (
-		not estado_nuevo is PackedByteArray
-		or not combustible_nuevo is PackedFloat32Array
-		or not humedad_nueva is PackedFloat32Array
-		or not altura_nueva is PackedFloat32Array
-		or not tipos_nuevos is PackedByteArray
-		or (version >= 3 and not criticos_nuevos is PackedByteArray)
-		or (version >= 3 and not tipos_criticos_nuevos is PackedByteArray)
-		or not temperatura_nueva is PackedFloat32Array
-		or (version >= 4 and not tiempo_ardiendo_nuevo is PackedFloat32Array)
-		or not historial_nuevo is PackedByteArray
-		or not mojado_nuevo is PackedFloat32Array
-		or not agua_nueva is PackedFloat32Array
-		or not frente_nuevo is PackedInt32Array
-		or not frente_mojado_nuevo is PackedInt32Array
-		or not deltas_nuevos is Array
-	):
-		push_error("FireGrid no pudo cargar arrays incompatibles.")
-		return false
-	if (
-		estado_nuevo.size() != cantidad_celdas
-		or combustible_nuevo.size() != cantidad_celdas
-		or humedad_nueva.size() != cantidad_celdas
-		or altura_nueva.size() != cantidad_celdas
-		or tipos_nuevos.size() != cantidad_celdas
-		or temperatura_nueva.size() != cantidad_celdas
-		or (version >= 4 and tiempo_ardiendo_nuevo.size() != cantidad_celdas)
-		or historial_nuevo.size() != cantidad_celdas
-		or mojado_nuevo.size() != cantidad_celdas
-		or agua_nueva.size() != cantidad_celdas
-		or (version >= 3 and criticos_nuevos.size() != cantidad_celdas)
-		or (version >= 3 and tipos_criticos_nuevos.size() != cantidad_celdas)
-	):
-		push_error("FireGrid no pudo cargar arrays con dimensiones incompatibles.")
-		return false
-	if not _indices_validos(frente_nuevo, cantidad_celdas) or not _indices_validos(frente_mojado_nuevo, cantidad_celdas):
-		push_error("FireGrid no pudo cargar frentes con índices inválidos.")
-		return false
-	for indice in range(cantidad_celdas):
-		if (
-			estado_nuevo[indice] > MOJADO
-			or tipos_nuevos[indice] > SIN_COMBUSTIBLE
-			or (version >= 3 and criticos_nuevos[indice] > 1)
-			or (version >= 3 and tipos_criticos_nuevos[indice] > 3)
-		):
-			push_error("FireGrid no pudo cargar estados o combustibles desconocidos.")
-			return false
-	for par: Variant in deltas_nuevos:
-		if (
-			not par is Array
-			or par.size() != 2
-			or not par[0] is int
-			or not par[1] is int
-			or int(par[0]) < 0
-			or int(par[0]) >= cantidad_celdas
-			or int(par[1]) < SANO
-			or int(par[1]) > MOJADO
-		):
-			push_error("FireGrid no pudo cargar deltas inválidos.")
-			return false
-	var acumulador_nuevo: Variant = contenido.get("acumulador", 0.0)
-	var estado_rng: Variant = contenido.get("rng_state")
-	var velocidad_propagacion_nueva: Variant = contenido.get("velocidad_propagacion", 1.5)
-	if (
-		(not acumulador_nuevo is int and not acumulador_nuevo is float)
-		or float(acumulador_nuevo) < 0.0
-		or float(acumulador_nuevo) >= INTERVALO_TICK
-		or not estado_rng is int
-	):
-		push_error("FireGrid no pudo cargar el temporizador o estado aleatorio.")
-		return false
-	if (
-		(not velocidad_propagacion_nueva is int and not velocidad_propagacion_nueva is float)
-		or not is_finite(float(velocidad_propagacion_nueva))
-		or float(velocidad_propagacion_nueva) < 0.1
-		or float(velocidad_propagacion_nueva) > 3.0
-	):
-		push_error("FireGrid no pudo cargar una velocidad de propagación inválida.")
-		return false
-
-	var cantidad_ardiendo_anterior := _cantidad_ardiendo
-	origen = nuevo_origen
-	tamano_celdas = nuevo_tamano
-	semilla = int(contenido.get("semilla", 0))
-	estado = estado_nuevo
-	combustible = combustible_nuevo
-	humedad = humedad_nueva
-	altura = altura_nueva
-	tipo_combustible = tipos_nuevos
-	velocidad_propagacion = float(velocidad_propagacion_nueva)
-	if version >= 3:
-		critico = criticos_nuevos
-		tipo_objetivo_critico = tipos_criticos_nuevos
-	else:
-		critico.resize(cantidad_celdas)
-		critico.fill(0)
-		tipo_objetivo_critico.resize(cantidad_celdas)
-		tipo_objetivo_critico.fill(0)
-	temperatura = temperatura_nueva
-	if version >= 4:
-		_tiempo_ardiendo = tiempo_ardiendo_nuevo
-	else:
-		_tiempo_ardiendo.resize(cantidad_celdas)
-		_tiempo_ardiendo.fill(0.0)
-	celdas_que_ardieron = historial_nuevo
-	_tiempo_mojado = mojado_nuevo
-	_agua_recibida = agua_nueva
-	_frente = frente_nuevo
-	_frente_mojado = frente_mojado_nuevo
-	_acumulador = float(acumulador_nuevo)
-	_deltas = deltas_nuevos.duplicate(true)
-	_rng.seed = semilla
-	_rng.state = int(estado_rng)
-	reconstruir_contadores()
-	if cantidad_ardiendo_anterior != _cantidad_ardiendo:
-		celdas_ardiendo_cambiado.emit(_cantidad_ardiendo)
-	return true
 
 func mundo_a_celda(pos_mundo: Vector2) -> Vector2i:
 	return Vector2i(
@@ -899,6 +688,10 @@ func _cambiar_estado(indice: int, nuevo_estado: int) -> void:
 		_conteo_quemadas_por_tipo[tipo_combustible[indice]] += 1
 	if nuevo_estado == MOJADO:
 		_agua_recibida[indice] = 0.0
+		_tiempo_mojado[indice] = maxf(
+			float(_perfil(tipo_combustible[indice]).get("duracion_mojado")),
+			duracion_enfriamiento_agua
+		)
 	estado[indice] = nuevo_estado
 	_deltas.append([indice, nuevo_estado])
 	celda_cambiada.emit(indice, nuevo_estado)
@@ -950,10 +743,4 @@ func _indice(celda: Vector2i) -> int:
 
 func _celda_desde_indice(indice: int) -> Vector2i:
 	return Vector2i(indice % tamano_celdas.x, floori(float(indice) / float(tamano_celdas.x)))
-
-func _indices_validos(indices: PackedInt32Array, cantidad: int) -> bool:
-	for indice in indices:
-		if indice < 0 or indice >= cantidad:
-			return false
-	return true
 

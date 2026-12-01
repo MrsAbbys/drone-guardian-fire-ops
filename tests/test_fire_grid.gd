@@ -13,16 +13,14 @@ func _initialize() -> void:
 
 func _ejecutar_pruebas() -> void:
 	var exitosas := 0
-	var total := 11
+	var total := 10
 	if _probar_determinismo():
 		exitosas += 1
 	if _probar_viento():
 		exitosas += 1
 	if _probar_pendiente():
 		exitosas += 1
-	if _probar_agua_y_deltas():
-		exitosas += 1
-	if _probar_serializacion():
+	if _probar_agua():
 		exitosas += 1
 	if _probar_duracion_combustion():
 		exitosas += 1
@@ -282,7 +280,7 @@ func _medir_velocidad_media(
 		return 0.0
 	return distancia_total / tiempo_total
 
-func _probar_agua_y_deltas() -> bool:
+func _probar_agua() -> bool:
 	var grilla: Variant = SCRIPT_FIRE_GRID.new(Vector2.ZERO, Vector2i(5, 5), 7)
 	var celda := Vector2i(2, 2)
 	var indice: int = celda.y * grilla.tamano_celdas.x + celda.x
@@ -290,48 +288,34 @@ func _probar_agua_y_deltas() -> bool:
 	grilla.obtener_deltas()
 	var centro: Vector2 = grilla.celda_a_mundo(celda)
 	var primera_aplicacion: int = grilla.aplicar_agua(centro, 0.5, 40.0)
-	var sin_cambios: Array = grilla.obtener_deltas()
+	var deltas_parciales: Array = grilla.obtener_deltas()
+	var deltas_parciales_correctos: bool = deltas_parciales.size() == 40
+	for par: Array in deltas_parciales:
+		deltas_parciales_correctos = (
+			deltas_parciales_correctos and par == [indice, ESTADO_ARDIENDO]
+		)
 	var apagadas: int = grilla.aplicar_agua(centro, 0.5, 60.0)
 	var deltas: Array = grilla.obtener_deltas()
+	var deltas_finales_correctos: bool = deltas.size() == 61
+	for indice_delta in range(deltas.size()):
+		var par: Array = deltas[indice_delta]
+		var esperado: Array = (
+			[indice, ESTADO_MOJADO]
+			if indice_delta == deltas.size() - 1
+			else [indice, ESTADO_ARDIENDO]
+		)
+		deltas_finales_correctos = deltas_finales_correctos and par == esperado
 	var correcto: bool = (
 		primera_aplicacion == 0
-		and sin_cambios.is_empty()
+		and deltas_parciales_correctos
 		and apagadas == 1
 		and grilla.estado[indice] == ESTADO_MOJADO
-		and deltas.size() == 1
-		and deltas[0] == [indice, ESTADO_MOJADO]
+		and deltas_finales_correctos
 		and grilla.obtener_deltas().is_empty()
 	)
-	grilla.paso(13.0, Vector2.ZERO)
+	grilla.paso(18.0, Vector2.ZERO)
 	correcto = correcto and grilla.estado[indice] == ESTADO_SANO
-	_informar("agua y deltas", correcto)
-	return correcto
-
-func _probar_serializacion() -> bool:
-	var original: Variant = SCRIPT_FIRE_GRID.new(Vector2(10.0, -4.0), Vector2i(8, 8), 991)
-	original.velocidad_propagacion = 1.75
-	original.encender(Vector2i(3, 4))
-	original.paso(0.45, Vector2(2.0, -1.0))
-	var copia: Variant = SCRIPT_FIRE_GRID.new(Vector2.ZERO, Vector2i(1, 1), 1)
-	var correcto: bool = (
-		copia.cargar_completo(original.serializar_completo())
-		and copia.estado == original.estado
-		and copia.tamano_celdas == original.tamano_celdas
-		and copia.origen == original.origen
-		and copia.velocidad_propagacion == original.velocidad_propagacion
-		and copia.temperatura == original.temperatura
-		and copia._tiempo_ardiendo == original._tiempo_ardiendo
-	)
-	original.paso(0.15, Vector2(2.0, -1.0))
-	copia.paso(0.15, Vector2(2.0, -1.0))
-	correcto = (
-		correcto
-		and copia.estado == original.estado
-		and copia.combustible == original.combustible
-		and copia.temperatura == original.temperatura
-		and copia._tiempo_ardiendo == original._tiempo_ardiendo
-	)
-	_informar("serialización", correcto)
+	_informar("agua y extinción local", correcto)
 	return correcto
 
 func _probar_duracion_combustion() -> bool:

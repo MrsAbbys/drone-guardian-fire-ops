@@ -31,7 +31,7 @@ var _iniciando: bool = false
 
 func _ready() -> void:
 	theme = TEMA_MENU
-	if NetworkManager.es_servidor_headless():
+	if DisplayServer.get_name() == "headless":
 		_iniciando = true
 		call_deferred("_cambiar_al_menu")
 		return

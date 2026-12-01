@@ -32,10 +32,38 @@ jobs:
           mkdir -p "$HOME/.local/share/godot/export_templates/4.7.stable"
           cp -R "$RUNNER_TEMP/templates/templates/." "$HOME/.local/share/godot/export_templates/4.7.stable/"
 
-      - name: Test room directory
-        run: python3 -m unittest discover -s server/directorio -p "test_*.py" -v
+      - name: Run Godot test suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --editor --quit
+          godot --headless --path . --script res://tests/test_fire_grid.gd
+          godot --headless --path . --script res://tests/test_fire_grid_firebreak.gd
+          godot --headless --path . --script res://tests/test_mission_launch_options.gd
+          godot --headless --path . --script res://tests/test_poisson_disk_sampler.gd
+          godot --headless --path . --script res://tests/test_wind_system.gd
+          godot --headless --path . --scene res://tests/test_results_scoring.tscn
+          godot --headless --path . --scene res://tests/test_fire_grid_runtime.tscn
 
-      - name: Export Linux client and server
+      - name: Install C and MPI toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential openmpi-bin libopenmpi-dev
+
+      - name: Verify sequential, OpenMP and MPI benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          SIZES=32 \
+          STEPS=12 \
+          REPETITIONS=1 \
+          WARMUPS=0 \
+          OMP_THREAD_COUNTS=1,2 \
+          MPI_PROCESS_COUNTS=2,4 \
+          OUTPUT_CSV=results/ci_benchmark.csv \
+            bash scripts/benchmark.sh
+
+      - name: Export Linux client
         env:
           GODOT_BIN: godot
         run: bash scripts/tools/exportar.sh

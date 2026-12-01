@@ -2,11 +2,14 @@ extends Node
 
 const RUTA_CONFIG: String = "user://audio.cfg"
 const MAXIMO_FUEGOS_AUDIBLES: int = 8
+const MAXIMO_IGNICIONES_AUDIBLES: int = 4
+const DISTANCIA_MAXIMA_IGNICION: float = 140.0
 const INTERVALO_ACTUALIZACION: float = 0.15
 const BUS_AMBIENTE: String = "Ambiente"
 const FRECUENCIA_VIENTO: float = 22050.0
 const STREAM_ROTOR: AudioStreamWAV = preload("res://assets/audio/rotor.wav")
 const STREAM_FUEGO: AudioStreamWAV = preload("res://assets/audio/fire_crackle.wav")
+const STREAM_IGNICION: AudioStreamWAV = preload("res://assets/audio/fire_ignite.wav")
 const STREAM_AGUA: AudioStreamWAV = preload("res://assets/audio/water_spray.wav")
 const STREAM_ALERTA: AudioStreamWAV = preload("res://assets/audio/alert.wav")
 const STREAM_CLIC: AudioStreamWAV = preload("res://assets/audio/ui_click.wav")
@@ -28,9 +31,11 @@ var _reproductor_clic: AudioStreamPlayer
 var _reproductor_alerta: AudioStreamPlayer
 var _reproductor_viento: AudioStreamPlayer
 var _reproductores_fuego: Array[AudioStreamPlayer3D] = []
+var _reproductores_ignicion: Array[AudioStreamPlayer3D] = []
 var _audio_drones: Dictionary = {}
 var _stream_rotor: AudioStreamWAV
 var _stream_fuego: AudioStreamWAV
+var _stream_ignicion: AudioStreamWAV
 var _stream_agua: AudioStreamWAV
 var _stream_siseo: AudioStreamWAV
 var _stream_viento: AudioStreamGenerator
@@ -40,24 +45,29 @@ var _rng_viento: RandomNumberGenerator = RandomNumberGenerator.new()
 var _ruido_viento_filtrado: float = 0.0
 var _fase_rafaga_viento: float = 0.0
 var _acumulador: float = 0.0
+var _indice_ignicion: int = 0
+var _rng_efectos: RandomNumberGenerator = RandomNumberGenerator.new()
 var _sin_audio: bool = false
 
 
 func _ready() -> void:
-	_sin_audio = (OS.has_feature("dedicated_server") or DisplayServer.get_name() == "headless")
+	_sin_audio = DisplayServer.get_name() == "headless"
 	if _sin_audio:
 		set_process(false)
 		return
 
 	_stream_rotor = STREAM_ROTOR.duplicate() as AudioStreamWAV
 	_stream_fuego = STREAM_FUEGO.duplicate() as AudioStreamWAV
+	_stream_ignicion = STREAM_IGNICION.duplicate() as AudioStreamWAV
 	_stream_agua = STREAM_AGUA.duplicate() as AudioStreamWAV
 	_stream_siseo = STREAM_AGUA.duplicate() as AudioStreamWAV
 	_stream_rotor.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	_stream_fuego.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	_stream_ignicion.loop_mode = AudioStreamWAV.LOOP_DISABLED
 	_stream_agua.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	_stream_siseo.loop_mode = AudioStreamWAV.LOOP_DISABLED
 	_rng_viento.randomize()
+	_rng_efectos.randomize()
 	_configurar_buses()
 	_cargar_volumenes()
 	_crear_reproductores_globales()
@@ -68,7 +78,6 @@ func _ready() -> void:
 		_conectar_audio_arbol(fuego)
 	FireGridServer.viento_proximo.connect(_al_anunciar_viento)
 	FireGridServer.objetivo_critico_amenazado.connect(_al_amenazar_objetivo)
-	NetworkManager.objetivo_critico_recibido.connect(_al_recibir_objetivo_por_red)
 	_aplicar_volumenes()
 
 
@@ -79,8 +88,6 @@ func _exit_tree() -> void:
 		FireGridServer.viento_proximo.disconnect(_al_anunciar_viento)
 	if FireGridServer.objetivo_critico_amenazado.is_connected(_al_amenazar_objetivo):
 		FireGridServer.objetivo_critico_amenazado.disconnect(_al_amenazar_objetivo)
-	if NetworkManager.objetivo_critico_recibido.is_connected(_al_recibir_objetivo_por_red):
-		NetworkManager.objetivo_critico_recibido.disconnect(_al_recibir_objetivo_por_red)
 	for canales_variant in _audio_drones.values():
 		if canales_variant is Dictionary:
 			_liberar_canales_audio(canales_variant)
@@ -88,6 +95,9 @@ func _exit_tree() -> void:
 	if is_instance_valid(_reproductor_viento):
 		_reproductor_viento.stop()
 	for reproductor: AudioStreamPlayer3D in _reproductores_fuego:
+		if is_instance_valid(reproductor):
+			reproductor.stop()
+	for reproductor: AudioStreamPlayer3D in _reproductores_ignicion:
 		if is_instance_valid(reproductor):
 			reproductor.stop()
 	if is_instance_valid(_reproductor_alerta):
@@ -133,6 +143,24 @@ func configurar_volumen_bus(nombre: String, volumen: float) -> void:
 
 func obtener_volumen_bus(nombre: String) -> float:
 	return float(_volumenes.get(nombre, 1.0))
+
+
+func reproducir_ignicion(posicion: Vector3) -> void:
+	if _sin_audio or _reproductores_ignicion.is_empty():
+		return
+	var camara := get_viewport().get_camera_3d()
+	if (
+		not is_instance_valid(camara)
+		or camara.global_position.distance_squared_to(posicion)
+		> DISTANCIA_MAXIMA_IGNICION * DISTANCIA_MAXIMA_IGNICION
+	):
+		return
+	var reproductor := _reproductores_ignicion[_indice_ignicion]
+	_indice_ignicion = (_indice_ignicion + 1) % _reproductores_ignicion.size()
+	reproductor.stop()
+	reproductor.global_position = posicion
+	reproductor.pitch_scale = _rng_efectos.randf_range(0.92, 1.08)
+	reproductor.play()
 
 
 func reproducir_alerta_viento() -> void:
@@ -225,6 +253,17 @@ func _crear_reproductores_globales() -> void:
 		reproductor.top_level = true
 		add_child(reproductor)
 		_reproductores_fuego.append(reproductor)
+	for indice in range(MAXIMO_IGNICIONES_AUDIBLES):
+		var reproductor := AudioStreamPlayer3D.new()
+		reproductor.name = "Ignicion3D_%d" % indice
+		reproductor.stream = _stream_ignicion
+		reproductor.bus = "Efectos"
+		reproductor.volume_db = -2.0
+		reproductor.max_distance = DISTANCIA_MAXIMA_IGNICION
+		reproductor.unit_size = 12.0
+		reproductor.top_level = true
+		add_child(reproductor)
+		_reproductores_ignicion.append(reproductor)
 	_crear_audio_viento()
 
 
@@ -384,10 +423,7 @@ func _obtener_dron_local() -> CharacterBody3D:
 		if not is_instance_valid(candidato) or not candidato is CharacterBody3D:
 			continue
 		var dron: CharacterBody3D = candidato as CharacterBody3D
-		if (
-			dron.is_queued_for_deletion()
-			or (multiplayer.has_multiplayer_peer() and not dron.is_multiplayer_authority())
-		):
+		if dron.is_queued_for_deletion():
 			continue
 		return dron
 	return null
@@ -407,22 +443,10 @@ func _reproducir_alerta(tono: float) -> void:
 
 func _al_anunciar_viento(_direccion: Vector2, _velocidad: float, _segundos: float) -> void:
 	reproducir_alerta_viento()
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
-		rpc("_rpc_alerta_viento")
-
-
-@rpc("authority", "call_remote", "reliable", 0)
-func _rpc_alerta_viento() -> void:
-	reproducir_alerta_viento()
 
 
 func _al_amenazar_objetivo(_objetivo: Resource) -> void:
 	reproducir_alerta_objetivo()
-
-
-func _al_recibir_objetivo_por_red(datos: Dictionary) -> void:
-	if str(datos.get("estado", "")) == "AMENAZADO":
-		reproducir_alerta_objetivo()
 
 
 func _actualizar_audio_drones() -> void:

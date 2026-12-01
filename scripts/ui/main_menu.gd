@@ -765,7 +765,6 @@ func _crear_panel_reasignacion() -> void:
 func _configurar_interaccion_menu() -> void:
 	var orden := [
 		"BtnDeploy",
-		"BtnMultiplayer",
 		"BtnHangar",
 		"BtnHangar360",
 		"BtnTraining",
@@ -775,7 +774,6 @@ func _configurar_interaccion_menu() -> void:
 	]
 	var acciones := {
 		"BtnDeploy": Callable(self, "_mostrar_desplegar"),
-		"BtnMultiplayer": Callable(self, "_abrir_lobby_multijugador"),
 		"BtnHangar": Callable(self, "_mostrar_hangar"),
 		"BtnHangar360": Callable(self, "_abrir_hangar_drones"),
 		"BtnTraining": Callable(self, "_iniciar_tutorial"),
@@ -785,7 +783,6 @@ func _configurar_interaccion_menu() -> void:
 	}
 	var tips := {
 		"BtnDeploy": "MENU_TIP_DEPLOY",
-		"BtnMultiplayer": "MENU_TIP_MULTIPLAYER",
 		"BtnHangar": "MENU_TIP_HANGAR",
 		"BtnHangar360": "MENU_TIP_HANGAR_360",
 		"BtnTraining": "MENU_TIP_TRAINING",
@@ -806,10 +803,6 @@ func _configurar_interaccion_menu() -> void:
 		boton.mouse_exited.connect(_al_desresaltar_boton.bind(boton))
 		boton.focus_exited.connect(_al_desresaltar_boton.bind(boton))
 		_botones_navegacion.append(boton)
-		if nombre == "BtnMultiplayer" and not ResourceLoader.exists(
-			"res://scenes/menus/lobby.tscn"
-		):
-			boton.disabled = true
 	for indice in range(_botones_navegacion.size()):
 		var boton := _botones_navegacion[indice]
 		boton.focus_neighbor_top = boton.get_path_to(
@@ -940,12 +933,6 @@ func _iniciar_tutorial() -> void:
 	)
 	if not TutorialManager.iniciar_tutorial(str(escenario["scene"])):
 		opciones_lanzamiento.call("cancel")
-
-
-func _abrir_lobby_multijugador() -> void:
-	var error_cambio := get_tree().change_scene_to_file("res://scenes/menus/lobby.tscn")
-	if error_cambio != OK:
-		push_error("No se pudo abrir el lobby multijugador (error %d)." % error_cambio)
 
 
 func _salir() -> void:

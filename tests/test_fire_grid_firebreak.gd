@@ -31,7 +31,10 @@ func _initialize() -> void:
 	objetivo.set("combustible", combustible_objetivo)
 	objetivo.call("reconstruir_contadores")
 	objetivo.call("encender", celda)
-	objetivo.call("paso", 0.3, Vector2.ZERO)
+	for _paso in range(20):
+		if objetivo.get("estado")[indice] != 1:
+			break
+		objetivo.call("paso", 0.3, Vector2.ZERO)
 	objetivo.call("reconstruir_contadores")
 	var porcentaje_pastizal: float = float(objetivo.call("porcentaje_celdas_quemadas_tipo", 1))
 	assert(is_equal_approx(porcentaje_pastizal, 100.0), "El porcentaje quemado debe conservarse al reconstruir contadores.")

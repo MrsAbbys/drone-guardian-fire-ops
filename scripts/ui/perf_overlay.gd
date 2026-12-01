@@ -38,16 +38,6 @@ func _actualizar_datos() -> void:
 		if nodo is GPUParticles3D and nodo.is_visible_in_tree() and nodo.emitting:
 			particulas_visibles += 1
 	var fuegos_activos := get_tree().get_nodes_in_group("fuego").size()
-	var bytes_por_jugador: Dictionary = NetworkManager.obtener_bytes_por_segundo()
-	var ids_jugadores: Array = bytes_por_jugador.keys()
-	ids_jugadores.sort()
-	var lineas_red := PackedStringArray()
-	for id_variant in ids_jugadores:
-		var id := int(id_variant)
-		var jugador: Dictionary = NetworkManager.jugadores.get(id, {})
-		var nombre := str(jugador.get("nombre", "Jugador %d" % id))
-		lineas_red.append("%s: %d B/s" % [nombre, int(bytes_por_jugador[id])])
-	var texto_red := "\n".join(lineas_red) if not lineas_red.is_empty() else "Sin clientes conectados"
 	datos_rendimiento.text = (
 		"FPS: %d\n" % fps
 		+ "Tiempo de frame: %.2f ms\n" % tiempo_frame_ms
@@ -56,6 +46,5 @@ func _actualizar_datos() -> void:
 		+ "Memoria de video: %.1f MiB\n" % memoria_video_mb
 		+ "Nodos: %d\n" % cantidad_nodos
 		+ "Partículas de fuego visibles: %d\n" % particulas_visibles
-		+ "Fuegos activos: %d\n" % fuegos_activos
-		+ "Tráfico enviado estimado por jugador:\n%s" % texto_red
+		+ "Fuegos activos: %d" % fuegos_activos
 	)

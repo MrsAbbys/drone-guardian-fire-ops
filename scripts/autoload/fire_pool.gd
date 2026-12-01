@@ -1,6 +1,6 @@
 extends Node
 
-const TAMANO_MAX := 250
+const TAMANO_MAX := 64
 const RUTA_ESCENA_FUEGO := "res://scenes/actors/fire_source.tscn"
 
 var tamano_max_actual: int = TAMANO_MAX
@@ -22,7 +22,7 @@ func set_tamano_max(cantidad: int) -> void:
 		precalentar()
 
 func precalentar() -> void:
-	if NetworkManager.es_servidor_headless():
+	if DisplayServer.get_name() == "headless":
 		return
 	_eliminar_referencias_invalidas()
 	_recortar_pool()
@@ -60,7 +60,7 @@ func adquirir(
 	objetivo_extinguible: bool = true,
 	propietario: Node = null
 ) -> Node3D:
-	if NetworkManager.es_servidor_headless():
+	if DisplayServer.get_name() == "headless":
 		return null
 	_eliminar_referencias_invalidas()
 	if _libres.is_empty():
@@ -122,7 +122,7 @@ func liberar(fuego: Node3D) -> void:
 	_libres.append(fuego)
 
 func _crear_fuego_inactivo() -> Node3D:
-	if NetworkManager.es_servidor_headless():
+	if DisplayServer.get_name() == "headless":
 		return null
 	if not is_instance_valid(_escena_fuego):
 		_escena_fuego = load(RUTA_ESCENA_FUEGO) as PackedScene

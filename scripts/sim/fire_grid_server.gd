@@ -1,7 +1,7 @@
 extends Node
 
 signal celdas_modificadas(deltas: Array)
-signal estado_inicial(datos: PackedByteArray)
+signal grilla_configurada
 signal incendio_descontrolado
 signal viento_proximo(direccion: Vector2, velocidad: float, segundos: float)
 signal viento_cambiado(direccion: Vector2, velocidad: float)
@@ -9,7 +9,7 @@ signal objetivo_critico_amenazado(objetivo: Resource)
 signal objetivo_critico_perdido(objetivo: Resource)
 signal objetivos_criticos_actualizados(resumen: Array, puntaje: int, bono: int)
 signal explosion_deposito(posicion: Vector3, radio: float)
-signal agua_aplicada_por_jugador(peer_id: int, celdas_con_agua: PackedInt32Array, celdas_apagadas: PackedInt32Array)
+signal celdas_apagadas_por_agua(celdas: PackedInt32Array)
 
 const SCRIPT_FIRE_GRID: Script = preload("res://scripts/sim/fire_grid.gd")
 const SCRIPT_WIND_SYSTEM: Script = preload("res://scripts/sim/wind_system.gd")
@@ -56,6 +56,7 @@ var _radio_salto_chispas: float = 7.0
 var _radio_salto_chispas_base: float = 7.0
 var _probabilidad_salto_chispa: float = 0.3
 var _factor_deriva_dron: float = 0.0
+var _total_celdas_apagadas_por_agua: int = 0
 
 func _ready() -> void:
 	_temporizador = Timer.new()
@@ -157,7 +158,10 @@ func configurar_escenario(
 		)
 	_rellenar_alturas(generador_vegetacion, origen_nuevo, tamano_nuevo)
 	_inicializar_combustible(
-		arboles_iniciales, origen_nuevo, tamano_nuevo, configuracion_efectiva
+			arboles_iniciales,
+		origen_nuevo,
+		tamano_nuevo,
+		configuracion_efectiva
 	)
 	grilla.set("altura", _altura_temporal)
 	grilla.set("tipo_combustible", _tipos_temporales)
@@ -177,7 +181,7 @@ func configurar_escenario(
 	_ultima_medicion_frente_ms = Time.get_ticks_msec()
 	activa = true
 	_temporizador.start(INTERVALO_SIMULACION)
-	estado_inicial.emit(grilla.call("serializar_completo"))
+	grilla_configurada.emit()
 
 func detener() -> void:
 	if _temporizador:
@@ -206,9 +210,10 @@ func detener() -> void:
 	_ultima_medicion_frente_ms = 0
 	_distancia_frente_anterior = 0.0
 	_centro_foco = Vector2.ZERO
+	_total_celdas_apagadas_por_agua = 0
 
 func aplicar_agua(pos_mundo: Vector3, radio: float, cantidad: float) -> int:
-	if not activa or not is_instance_valid(grilla) or _es_cliente_multijugador():
+	if not activa or not is_instance_valid(grilla):
 		return 0
 	var cantidad_apagada := int(grilla.call(
 		"aplicar_agua",
@@ -216,33 +221,16 @@ func aplicar_agua(pos_mundo: Vector3, radio: float, cantidad: float) -> int:
 		radio,
 		cantidad
 	))
-	_emitir_deltas_pendientes()
-	_comprobar_derrota()
-	return cantidad_apagada
-
-func aplicar_agua_atribuida(
-	peer_id: int,
-	pos_mundo: Vector3,
-	radio: float,
-	cantidad: float
-) -> int:
-	if not activa or not is_instance_valid(grilla) or _es_cliente_multijugador():
-		return 0
-	var cantidad_apagada := int(grilla.call(
-		"aplicar_agua",
-		Vector2(pos_mundo.x, pos_mundo.z),
-		radio,
-		cantidad
-	))
-	var celdas_con_agua: PackedInt32Array = grilla.call("obtener_ultimas_celdas_con_agua")
 	var celdas_apagadas: PackedInt32Array = grilla.call("obtener_ultimas_celdas_apagadas")
-	agua_aplicada_por_jugador.emit(peer_id, celdas_con_agua, celdas_apagadas)
+	if not celdas_apagadas.is_empty():
+		_total_celdas_apagadas_por_agua += celdas_apagadas.size()
+		celdas_apagadas_por_agua.emit(celdas_apagadas)
 	_emitir_deltas_pendientes()
 	_comprobar_derrota()
 	return cantidad_apagada
 
 func aplicar_retardante(pos_mundo: Vector3, radio: float) -> bool:
-	if not activa or not is_instance_valid(grilla) or _es_cliente_multijugador():
+	if not activa or not is_instance_valid(grilla):
 		return false
 	var tamano: Vector2i = grilla.get("tamano_celdas")
 	var celda: Vector2i = grilla.call("mundo_a_celda", Vector2(pos_mundo.x, pos_mundo.z))
@@ -257,7 +245,7 @@ func aplicar_retardante(pos_mundo: Vector3, radio: float) -> bool:
 	return true
 
 func propagar_chispa(posicion: Vector3, direccion_viento: Vector2) -> int:
-	if not activa or not is_instance_valid(grilla) or _es_cliente_multijugador():
+	if not activa or not is_instance_valid(grilla):
 		return 0
 	var cantidad: int = int(grilla.call(
 		"propagar_por_chispa",
@@ -269,35 +257,6 @@ func propagar_chispa(posicion: Vector3, direccion_viento: Vector2) -> int:
 	if cantidad > 0:
 		_emitir_deltas_pendientes()
 	return cantidad
-
-func serializar_comprimido() -> PackedByteArray:
-	if not activa or not is_instance_valid(grilla):
-		return PackedByteArray()
-	var datos: PackedByteArray = grilla.call("serializar_completo")
-	return datos.compress(FileAccess.COMPRESSION_DEFLATE)
-
-func aplicar_snapshot_comprimido(datos_comprimidos: PackedByteArray) -> bool:
-	if not activa or not is_instance_valid(grilla):
-		return false
-	var datos: PackedByteArray = datos_comprimidos.decompress_dynamic(
-		64 * 1024 * 1024,
-		FileAccess.COMPRESSION_DEFLATE
-	)
-	if datos.is_empty():
-		push_error("FireGridServer no pudo descomprimir el snapshot recibido.")
-		return false
-	if not bool(grilla.call("cargar_completo", datos)):
-		return false
-	estado_inicial.emit(datos)
-	return true
-
-func aplicar_deltas_remotos(deltas: PackedInt32Array) -> bool:
-	if not activa or not is_instance_valid(grilla) or not bool(grilla.call("aplicar_deltas_remotos", deltas)):
-		return false
-	var cambios: Array = grilla.call("obtener_deltas")
-	if not cambios.is_empty():
-		celdas_modificadas.emit(cambios)
-	return true
 
 func obtener_celdas_ardiendo() -> PackedInt32Array:
 	if not activa:
@@ -474,7 +433,7 @@ func obtener_bono_objetivos() -> int:
 	return _bono_objetivos_otorgado
 
 func finalizar_objetivos_criticos() -> void:
-	if _objetivos_finalizados or _es_cliente_multijugador():
+	if _objetivos_finalizados:
 		return
 	_objetivos_finalizados = true
 	var perdidos := 0
@@ -500,8 +459,16 @@ func obtener_cantidad_ardiendo() -> int:
 		return 0
 	return int(grilla.call("contar_celdas_ardiendo"))
 
+func obtener_total_celdas_apagadas_por_agua() -> int:
+	return _total_celdas_apagadas_por_agua
+
 func es_celda_arbol_foco(indice: int) -> bool:
 	return _indices_arboles_foco.has(indice)
+
+func obtener_cantidad_focos_iniciales() -> int:
+	if not activa:
+		return 0
+	return _indices_arboles_foco.size()
 
 func debug_velocidad_frente() -> void:
 	if not activa or not is_instance_valid(grilla):
@@ -594,7 +561,10 @@ func _inicializar_combustible(
 			or not arbol.has_method("actualizar_estado_fuego")
 		):
 			continue
-		var posicion_arbol: Vector2 = Vector2(arbol.global_position.x, arbol.global_position.z)
+		var posicion_arbol: Vector2 = Vector2(
+			arbol.global_position.x,
+			arbol.global_position.z
+		)
 		_marcar_combustible_arbol(
 			posicion_arbol,
 			origen,
@@ -907,8 +877,6 @@ func _encender_foco_inicial(
 func _avanzar_simulacion() -> void:
 	if not activa or not is_instance_valid(grilla):
 		return
-	if _es_cliente_multijugador():
-		return
 	grilla.call("paso", INTERVALO_SIMULACION, _viento)
 	_actualizar_objetivos_criticos(INTERVALO_SIMULACION)
 	_comprobar_derrota()
@@ -995,9 +963,6 @@ func _emitir_deltas_pendientes() -> void:
 	var deltas: Array = grilla.call("obtener_deltas")
 	if not deltas.is_empty():
 		celdas_modificadas.emit(deltas)
-
-func _es_cliente_multijugador() -> bool:
-	return multiplayer.has_multiplayer_peer() and not multiplayer.is_server()
 
 func _comprobar_derrota() -> void:
 	if _mision_fallida or not activa or not is_instance_valid(grilla):

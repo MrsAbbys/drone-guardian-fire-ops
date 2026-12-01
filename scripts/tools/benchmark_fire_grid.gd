@@ -1,7 +1,7 @@
 extends SceneTree
 
 const SCRIPT_RUNNER: Script = preload("res://scripts/tools/fire_grid_benchmark_runner.gd")
-const RUTA_CSV_C: String = "res://drone-guardian-fire-ops-main/data/benchmark_results.csv"
+const RUTA_CSV_C: String = "res://data/benchmark_results.csv"
 
 func _initialize() -> void:
 	call_deferred("_ejecutar")

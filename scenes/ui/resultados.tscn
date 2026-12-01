@@ -80,7 +80,7 @@ autowrap_mode = 3
 [node name="CeldasApagadas" type="Label" parent="Panel/Contenido"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
-text = "Extinciones confirmadas con agua (equipo): 0 celdas"
+text = "Celdas apagadas con agua: 0"
 horizontal_alignment = 1
 
 [node name="IntegridadDron" type="Label" parent="Panel/Contenido"]

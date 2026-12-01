@@ -56,8 +56,6 @@ func _exit_tree() -> void:
 
 func _physics_process(_delta: float) -> void:
 	_actualizar_drones_cercanos()
-	var hay_red := multiplayer.has_multiplayer_peer()
-	var es_servidor := hay_red and multiplayer.is_server()
 	var hay_recarga_activa := false
 	for id_variant in drones_en_area.keys().duplicate():
 		var dron: Variant = drones_en_area[id_variant]
@@ -86,12 +84,11 @@ func _physics_process(_delta: float) -> void:
 		if not puede_recargar:
 			continue
 		hay_recarga_activa = true
-		if es_servidor:
-			var multiplicador := 1.0 + _bonus_tactico_cercano(dron)
-			dron.call(
-				"recibir_agua",
-				float(dron.get("recarga_por_segundo")) * multiplicador * _delta
-			)
+		var multiplicador := 1.0 + _bonus_tactico_cercano(dron)
+		dron.call(
+			"recibir_agua",
+			float(dron.get("recarga_por_segundo")) * multiplicador * _delta
+		)
 	if hay_recarga_activa and not recargando:
 		recargando = true
 		recarga_iniciada.emit()

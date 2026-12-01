@@ -3,6 +3,7 @@ extends SceneTree
 const SCRIPT_LAUNCH_OPTIONS: Script = preload(
 	"res://scripts/autoload/mission_launch_options.gd"
 )
+const SCRIPT_FIRE_GRID: Script = preload("res://scripts/sim/fire_grid.gd")
 const CONFIGURACION_AGUARAGUE: Resource = preload(
 	"res://resources/sim/configuracion_aguarague.tres"
 )
@@ -16,6 +17,7 @@ func _probar_opciones_de_mision() -> void:
 	var opciones: Node = SCRIPT_LAUNCH_OPTIONS.new()
 	root.add_child(opciones)
 	var velocidad_original: float = float(CONFIGURACION_AGUARAGUE.get("velocidad_propagacion"))
+	var combustible_original: float = float(CONFIGURACION_AGUARAGUE.get("combustible_bosque"))
 	var viento_original: Resource = CONFIGURACION_AGUARAGUE.get("configuracion_viento")
 	var perfil_original: Resource = CONFIGURACION_AGUARAGUE.get("perfil_bosque_seco")
 	if not is_instance_valid(viento_original) or not is_instance_valid(perfil_original):
@@ -46,18 +48,26 @@ func _probar_opciones_de_mision() -> void:
 	var correcto: bool = (
 		is_instance_valid(configuracion_estandar)
 		and is_instance_valid(viento_estandar)
+		and is_equal_approx(
+			float(configuracion_estandar.get("velocidad_propagacion")),
+			minf(velocidad_original * 1.1, 3.0)
+		)
+		and is_equal_approx(
+			float(opciones.call("obtener_duracion_mision_segundos")),
+			300.0
+		)
 		and int(configuracion_estandar.get("cantidad_celdas_foco_inicial")) == 5
 		and is_equal_approx(
 			float(configuracion_estandar.get("agua_por_celda_extincion")),
-			100.0
+			50.0
 		)
 		and is_equal_approx(
 			float(configuracion_estandar.get("duracion_etapa_calentamiento")),
-			5.0
+			4.0
 		)
 		and is_equal_approx(
 			float(configuracion_estandar.get("duracion_enfriamiento_agua")),
-			18.0
+			12.0
 		)
 		and is_equal_approx(
 			float(configuracion_estandar.get("intervalo_chispas_min")),
@@ -65,11 +75,11 @@ func _probar_opciones_de_mision() -> void:
 		)
 		and is_equal_approx(
 			float(configuracion_estandar.get("intervalo_chispas_max")),
-			10.0
+			9.0
 		)
 		and is_equal_approx(
 			float(configuracion_estandar.get("probabilidad_salto_chispa")),
-			0.45
+			0.5
 		)
 		and is_equal_approx(
 			float(configuracion_estandar.get("radio_salto_chispas")),
@@ -80,6 +90,27 @@ func _probar_opciones_de_mision() -> void:
 			30.0 / 3.6
 		)
 		and int(CONFIGURACION_AGUARAGUE.get("cantidad_celdas_foco_inicial")) == 5
+		and is_equal_approx(
+			float(configuracion_estandar.get("combustible_bosque"))
+			/ float(
+				configuracion_estandar.get("perfil_bosque_seco").get("tasa_consumo")
+			),
+			300.0
+		)
+		and is_equal_approx(
+			float(configuracion_estandar.get("combustible_pastizal"))
+			/ float(
+				configuracion_estandar.get("perfil_pastizal").get("tasa_consumo")
+			),
+			300.0
+		)
+		and is_equal_approx(
+			float(configuracion_estandar.get("combustible_vivienda"))
+			/ float(
+				configuracion_estandar.get("perfil_vivienda").get("tasa_consumo")
+			),
+			300.0
+		)
 	)
 
 	opciones.call("prepare_launch", "alta", "intenso")
@@ -104,10 +135,18 @@ func _probar_opciones_de_mision() -> void:
 		and is_instance_valid(configuracion_alta)
 		and is_instance_valid(viento_intenso)
 		and is_instance_valid(perfil_alto)
+		and is_equal_approx(
+			float(configuracion_alta.get("velocidad_propagacion")),
+			minf(velocidad_original * 1.25, 3.0)
+		)
+		and is_equal_approx(
+			float(opciones.call("obtener_duracion_mision_segundos")),
+			180.0
+		)
 		and int(configuracion_alta.get("cantidad_celdas_foco_inicial")) == 7
 		and is_equal_approx(
 			float(configuracion_alta.get("agua_por_celda_extincion")),
-			140.0
+			60.0
 		)
 		and is_equal_approx(
 			float(configuracion_alta.get("duracion_etapa_calentamiento")),
@@ -115,15 +154,24 @@ func _probar_opciones_de_mision() -> void:
 		)
 		and is_equal_approx(
 			float(configuracion_alta.get("intervalo_chispas_min")),
-			2.5
+			5.0
 		)
 		and is_equal_approx(
 			float(configuracion_alta.get("intervalo_chispas_max")),
-			4.0
+			7.0
+		)
+		and is_equal_approx(
+			float(configuracion_alta.get("probabilidad_salto_chispa")),
+			0.6
 		)
 		and is_equal_approx(
 			float(perfil_alto.get("tasa_consumo")),
 			consumo_original * 1.3
+		)
+		and is_equal_approx(
+			float(configuracion_alta.get("combustible_bosque"))
+			/ float(perfil_alto.get("tasa_consumo")),
+			180.0
 		)
 		and is_equal_approx(
 			float(configuracion_alta.get("duracion_enfriamiento_agua")),
@@ -157,26 +205,34 @@ func _probar_opciones_de_mision() -> void:
 		correcto
 		and is_instance_valid(configuracion_baja)
 		and is_instance_valid(viento_calmo)
+		and is_equal_approx(
+			float(configuracion_baja.get("velocidad_propagacion")),
+			minf(velocidad_original * 0.9, 3.0)
+		)
+		and is_equal_approx(
+			float(opciones.call("obtener_duracion_mision_segundos")),
+			420.0
+		)
 		and int(configuracion_baja.get("cantidad_celdas_foco_inicial")) == 3
 		and is_equal_approx(
 			float(configuracion_baja.get("agua_por_celda_extincion")),
-			70.0
+			40.0
 		)
 		and is_equal_approx(
 			float(configuracion_baja.get("duracion_etapa_calentamiento")),
-			8.0
+			4.5
 		)
 		and is_equal_approx(
 			float(configuracion_baja.get("intervalo_chispas_min")),
-			12.0
+			9.0
 		)
 		and is_equal_approx(
 			float(configuracion_baja.get("intervalo_chispas_max")),
-			16.0
+			13.0
 		)
 		and is_equal_approx(
 			float(configuracion_baja.get("probabilidad_salto_chispa")),
-			0.35
+			0.4
 		)
 		and is_equal_approx(
 			float(configuracion_baja.get("radio_salto_chispas")),
@@ -185,6 +241,13 @@ func _probar_opciones_de_mision() -> void:
 		and is_equal_approx(
 			float(viento_calmo.get("velocidad_base")),
 			8.0 / 3.6
+		)
+		and is_equal_approx(
+			float(configuracion_baja.get("combustible_bosque"))
+			/ float(
+				configuracion_baja.get("perfil_bosque_seco").get("tasa_consumo")
+			),
+			420.0
 		)
 	)
 
@@ -217,7 +280,7 @@ func _probar_opciones_de_mision() -> void:
 		and int(configuracion_baja_intensa.get("cantidad_celdas_foco_inicial")) == 3
 		and is_equal_approx(
 			float(configuracion_baja_intensa.get("velocidad_propagacion")),
-			velocidad_original * 0.75
+			velocidad_original * 0.9
 		)
 		and is_equal_approx(
 			float(configuracion_baja_intensa.get("radio_salto_chispas")),
@@ -229,7 +292,7 @@ func _probar_opciones_de_mision() -> void:
 		)
 		and is_equal_approx(
 			float(configuracion_baja_intensa.get("intervalo_chispas_min")),
-			12.0
+			9.0
 		)
 		and is_equal_approx(
 			float(viento_baja_intensa.get("velocidad_base")),
@@ -264,7 +327,7 @@ func _probar_opciones_de_mision() -> void:
 		and int(configuracion_alta_calma.get("cantidad_celdas_foco_inicial")) == 7
 		and is_equal_approx(
 			float(configuracion_alta_calma.get("velocidad_propagacion")),
-			minf(velocidad_original * 1.3, 3.0)
+			minf(velocidad_original * 1.25, 3.0)
 		)
 		and is_equal_approx(
 			float(configuracion_alta_calma.get("radio_salto_chispas")),
@@ -276,7 +339,7 @@ func _probar_opciones_de_mision() -> void:
 		)
 		and is_equal_approx(
 			float(configuracion_alta_calma.get("intervalo_chispas_min")),
-			2.5
+			5.0
 		)
 		and is_equal_approx(
 			float(viento_alta_calma.get("velocidad_base")),
@@ -311,11 +374,22 @@ func _probar_opciones_de_mision() -> void:
 		and int(configuracion_reintentada.get("cantidad_celdas_foco_inicial")) == 7
 		and is_equal_approx(
 			float(configuracion_reintentada.get("agua_por_celda_extincion")),
-			140.0
+			60.0
+		)
+		and is_equal_approx(
+			float(configuracion_reintentada.get("combustible_bosque"))
+			/ float(
+				configuracion_reintentada.get("perfil_bosque_seco").get("tasa_consumo")
+			),
+			180.0
 		)
 		and is_equal_approx(
 			float(CONFIGURACION_AGUARAGUE.get("velocidad_propagacion")),
 			velocidad_original
+		)
+		and is_equal_approx(
+			float(CONFIGURACION_AGUARAGUE.get("combustible_bosque")),
+			combustible_original
 		)
 		and is_equal_approx(
 			float(viento_original.get("velocidad_base")),
@@ -362,9 +436,56 @@ func _probar_opciones_de_mision() -> void:
 		)
 		and int(configuracion_clima_real.get("cantidad_celdas_foco_inicial")) == 5
 	)
+	var propagacion_baja: int = _medir_propagacion(configuracion_baja)
+	var propagacion_normal: int = _medir_propagacion(configuracion_estandar)
+	var propagacion_alta: int = _medir_propagacion(configuracion_alta_calma)
+	correcto = (
+		correcto
+		and propagacion_baja < propagacion_normal
+		and propagacion_normal < propagacion_alta
+	)
 	if correcto:
-		print("MissionLaunchOptions: presets, retry, and real weather retain isolated settings.")
+		print(
+			"MissionLaunchOptions: 7/5/3-minute fuel and timer presets; spread "
+			+ "%d < %d < %d ignitions." % [
+				propagacion_baja,
+				propagacion_normal,
+				propagacion_alta,
+			]
+		)
 	else:
 		push_error("MissionLaunchOptions: preset application or resource isolation failed.")
 	opciones.queue_free()
 	call_deferred("quit", 0 if correcto else 1)
+
+
+func _medir_propagacion(configuracion: Resource) -> int:
+	var grilla: RefCounted = SCRIPT_FIRE_GRID.new(
+		Vector2.ZERO,
+		Vector2i(31, 31),
+		20261130
+	)
+	grilla.call("configurar_terreno_sin_combustible")
+	var tipos: PackedByteArray = grilla.get("tipo_combustible")
+	tipos.fill(0)
+	grilla.set("tipo_combustible", tipos)
+	var combustible: PackedFloat32Array = grilla.get("combustible")
+	combustible.fill(float(configuracion.get("combustible_bosque")))
+	grilla.set("combustible", combustible)
+	grilla.call(
+		"configurar_perfil_combustible",
+		0,
+		configuracion.get("perfil_bosque_seco")
+	)
+	grilla.set("velocidad_propagacion", configuracion.get("velocidad_propagacion"))
+	grilla.set(
+		"duracion_etapa_calentamiento",
+		configuracion.get("duracion_etapa_calentamiento")
+	)
+	grilla.call("reconstruir_contadores")
+	grilla.call("encender", Vector2i(15, 15))
+	for _tick in range(120):
+		grilla.call("paso", 0.3, Vector2.ZERO)
+	var cantidad_ignitada: int = int(grilla.call("contar_celdas_que_ardieron"))
+	grilla = null
+	return cantidad_ignitada

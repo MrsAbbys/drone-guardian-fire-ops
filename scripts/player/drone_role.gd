@@ -15,7 +15,7 @@ class_name DroneRole
 @export var alcance_termico: float = 0.0
 @export var bonus_recarga: float = 0.0
 @export var radio_bono_recarga: float = 0.0
-@export var color_equipo: Color = Color.WHITE
+@export var color_rol: Color = Color.WHITE
 @export var icono: Texture2D
 @export var escala_modelo: float = 1.0
 @export var enfriamiento_especial: float = 0.0

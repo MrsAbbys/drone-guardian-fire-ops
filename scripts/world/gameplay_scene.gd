@@ -3,7 +3,7 @@ extends Node
 const WEATHER_MANAGER_SCRIPT: Script = preload("res://scripts/world/yacuiba_weather_manager.gd")
 
 func _enter_tree() -> void:
-	if NetworkManager.es_servidor_headless():
+	if DisplayServer.get_name() == "headless":
 		return
 	_instanciar_escena_visual("res://scenes/ui/tactical_hud.tscn", "TacticalHUD")
 	_instanciar_escena_visual("res://scenes/ui/perf_overlay.tscn", "PerfOverlay")
@@ -15,8 +15,7 @@ func _ready() -> void:
 		return
 	gestor_clima.name = "YacuibaWeatherManager"
 	add_child(gestor_clima)
-	if not NetworkManager.multiplayer.has_multiplayer_peer():
-		call_deferred("_aplicar_modelo_piloto")
+	call_deferred("_aplicar_modelo_piloto")
 
 func _aplicar_modelo_piloto() -> void:
 	var datos_dron: Dictionary = ProgresoPiloto.obtener_dron_equipado()

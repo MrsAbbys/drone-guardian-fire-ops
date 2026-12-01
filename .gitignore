@@ -1,6 +1,9 @@
 ﻿.godot/
 build/
 export/
+.build/
+results/*.csv
+!results/parallel_benchmark.csv
 *.tmp
 .DS_Store
 Thumbs.db

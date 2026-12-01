@@ -113,13 +113,6 @@ func cambiar_a(ruta: String, nombre_mision: String) -> bool:
 	if _carga_activa:
 		push_error("CargadorEscenas ya está cargando otra escena.")
 		return false
-	var multijugador_activo: bool = (
-		NetworkManager.multiplayer.has_multiplayer_peer()
-		and not NetworkManager.codigo_sala.is_empty()
-	)
-	if multijugador_activo or NetworkManager.es_servidor_headless():
-		return _cambiar_directamente(ruta_limpia)
-
 	var error_solicitud: Error = ResourceLoader.load_threaded_request(ruta_limpia)
 	if error_solicitud != OK:
 		push_error(
@@ -141,14 +134,6 @@ func cambiar_a(ruta: String, nombre_mision: String) -> bool:
 	_pantalla_visible = false
 	_transicion_en_curso = true
 	call_deferred("_mostrar_pantalla_carga")
-	return true
-
-
-func _cambiar_directamente(ruta: String) -> bool:
-	var error_cambio: Error = get_tree().change_scene_to_file(ruta)
-	if error_cambio != OK:
-		push_error("No se pudo cambiar a %s (error %d)." % [ruta, error_cambio])
-		return false
 	return true
 
 

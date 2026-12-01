@@ -4,9 +4,6 @@ signal agua_cambiada(cantidad: float)
 
 const INTERVALO_CACHE_PUNTERIA_MS: int = 100
 const INTERVALO_GUIA_PUNTERIA: float = 0.5
-const RETRASO_INTERPOLACION_MS: int = 100
-const UMBRAL_CORRECCION_METROS: float = 3.0
-const INTERVALO_INTENCION_AGUA: float = 0.1
 const FACTOR_INTENSIDAD_AGUA: float = 0.6
 const INTENSIDAD_MAXIMA_HABILIDAD_AGUA: float = 30.0
 const DANO_EXTINCION_POR_SEGUNDO: float = 55.0
@@ -155,33 +152,14 @@ var base_camera_fov: float = 72.0
 var speed_flash_timer: float = 0.0
 var recarga_solicitada: bool = false
 var apuntamiento_vertical: float = 0.0
-var _entrada_red: Vector2 = Vector2.ZERO
-var _entrada_vertical_red: float = 0.0
-var _mouse_red: Vector2 = Vector2.ZERO
-var _rociado_solicitado: bool = false
-var _direccion_rociado: Vector3 = Vector3.FORWARD
-var _recarga_solicitada_anterior: bool = false
-var _rociado_solicitado_anterior: bool = false
-var _tiempo_intencion_agua: float = 0.0
-var _posicion_predicha: Vector3 = Vector3.ZERO
-var _rotacion_predicha: Vector3 = Vector3.ZERO
-var _apuntamiento_predicho: float = 0.0
-var _historial_posiciones: Array[Vector3] = []
-var _historial_rotaciones: Array[Vector3] = []
-var _historial_tiempos_ms: PackedInt64Array = PackedInt64Array()
-var _historial_apuntamientos: PackedFloat32Array = PackedFloat32Array()
-var _tiempo_aplicar_agua: float = 0.0
-var _agua_pendiente_rociado: float = 0.0
 var _proxima_habilidad_ms: int = 0
 var _proximo_retardante_ms: int = 0
 var _tiempo_desperdicio_continuo: float = 0.0
 
 func _ready() -> void:
 	add_to_group("jugador")
-	var es_autoridad_local := is_multiplayer_authority()
-	if es_autoridad_local:
-		mouse_sensitivity = GraphicsSettings.sensibilidad_mouse
-		GraphicsSettings.sensibilidad_mouse_cambiada.connect(_al_cambiar_sensibilidad_mouse)
+	mouse_sensitivity = GraphicsSettings.sensibilidad_mouse
+	GraphicsSettings.sensibilidad_mouse_cambiada.connect(_al_cambiar_sensibilidad_mouse)
 	current_health = max_health
 	crear_modelo()
 	_crear_manguera_succion()
@@ -190,36 +168,24 @@ func _ready() -> void:
 	model.scale = Vector3.ONE * maxf(escala_dron, 0.1)
 	_configurar_colision()
 	_actualizar_visual_chorro()
-	if es_autoridad_local:
-		base_camera_fov = cam.fov
-		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-		cam.current = true
-		_posicion_predicha = global_position
-		_rotacion_predicha = global_rotation
-		_apuntamiento_predicho = pivot.rotation.x
-	else:
-		cam.current = false
-		if is_instance_valid(cam) and is_instance_valid(cam.get_parent()):
-			cam.get_parent().queue_free()
-		var crosshair := get_node_or_null("TacticalCrosshair")
-		if is_instance_valid(crosshair):
-			crosshair.queue_free()
+	base_camera_fov = cam.fov
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	cam.current = true
 	wildfire_node = get_tree().get_first_node_in_group("wildfire_zone") as Node3D
 	helipad_node = get_tree().get_first_node_in_group("base_helipad") as Node3D
 	terrain_generator = get_tree().root.find_child("MountainTerrain", true, false) as Node3D
 	fire_manager = get_tree().get_first_node_in_group("fire_manager")
-	if es_autoridad_local:
-		hud_node = get_tree().get_first_node_in_group("tactical_hud") as CanvasLayer
-		if is_instance_valid(fire_manager) and fire_manager.has_signal("arbol_apagado"):
-			fire_manager.connect("arbol_apagado", _on_tree_extinguished)
-		if _hud_vigente() and hud_node.has_method("registrar_dron_local"):
-			hud_node.call_deferred("registrar_dron_local", self)
-		if (
-			_hud_vigente()
-			and hud_node.has_method("configurar_rol_dron")
-			and is_instance_valid(rol_actual)
-		):
-			hud_node.call_deferred("configurar_rol_dron", rol_actual.identificador)
+	hud_node = get_tree().get_first_node_in_group("tactical_hud") as CanvasLayer
+	if is_instance_valid(fire_manager) and fire_manager.has_signal("arbol_apagado"):
+		fire_manager.connect("arbol_apagado", _on_tree_extinguished)
+	if _hud_vigente() and hud_node.has_method("registrar_dron_local"):
+		hud_node.call_deferred("registrar_dron_local", self)
+	if (
+		_hud_vigente()
+		and hud_node.has_method("configurar_rol_dron")
+		and is_instance_valid(rol_actual)
+	):
+		hud_node.call_deferred("configurar_rol_dron", rol_actual.identificador)
 	_actualizar_nivel_tanques()
 
 
@@ -260,20 +226,13 @@ func _hud_vigente() -> bool:
 
 
 func _notification(what: int) -> void:
-	if (
-		what == NOTIFICATION_APPLICATION_FOCUS_IN
-		and is_multiplayer_authority()
-		and not _menu_pausa_abierto
-	):
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and not _menu_pausa_abierto:
 		is_mouse_captured = true
 		mouse_input = Vector2.ZERO
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _cargar_rol_inicial() -> void:
 	var rol_id := str(get_meta("rol_dron", "explorador"))
-	var datos_jugador: Dictionary = NetworkManager.jugadores.get(get_multiplayer_authority(), {})
-	if not datos_jugador.is_empty():
-		rol_id = str(datos_jugador.get("rol_dron", rol_id))
 	var ruta: String = str(RUTAS_ROLES.get(rol_id, ""))
 	var recurso: Resource = ResourceLoader.load(ruta) if not ruta.is_empty() else null
 	var rol := recurso as DroneRole
@@ -300,7 +259,7 @@ func aplicar_rol(rol: DroneRole) -> void:
 	escala_dron = maxf(rol.escala_modelo, 0.1)
 	if is_instance_valid(model):
 		model.scale = Vector3.ONE * escala_dron
-		_aplicar_color_equipo(rol.color_equipo)
+		_aplicar_color_rol(rol.color_rol)
 		_configurar_colision()
 	_actualizar_visual_chorro()
 
@@ -356,16 +315,16 @@ func aplicar_modelo_catalogo(datos: Dictionary) -> bool:
 	manguera_succion.call(
 		"configurar",
 		longitud_manguera_maxima,
-		not NetworkManager.es_servidor_headless()
+		true
 	)
 	crear_modelo(id_modelo)
 	if is_instance_valid(rol_actual):
-		_aplicar_color_equipo(rol_actual.color_equipo)
+		_aplicar_color_rol(rol_actual.color_rol)
 	_actualizar_nivel_tanques()
 	agua_cambiada.emit(agua_actual)
 	return true
 
-func _aplicar_color_equipo(color: Color) -> void:
+func _aplicar_color_rol(color: Color) -> void:
 	for nodo in model.find_children("*", "MeshInstance3D", true, false):
 		var malla := nodo as MeshInstance3D
 		if not is_instance_valid(malla) or not malla.material_override is StandardMaterial3D:
@@ -384,37 +343,11 @@ func _al_cambiar_sensibilidad_mouse(valor: float) -> void:
 	mouse_sensitivity = valor
 
 func configurar_menu_pausa_abierto(abierto: bool) -> void:
-	if not is_multiplayer_authority():
-		return
 	_menu_pausa_abierto = abierto
 	is_mouse_captured = not abierto
 	mouse_input = Vector2.ZERO
 	Input.set_mouse_mode(
 		Input.MOUSE_MODE_VISIBLE if abierto else Input.MOUSE_MODE_CAPTURED
-	)
-
-func _process(_delta: float) -> void:
-	if not multiplayer.has_multiplayer_peer() or is_multiplayer_authority():
-		return
-	if multiplayer.is_server():
-		return
-	_interpolar_snapshot_remoto()
-	_actualizar_animaciones(get_process_delta_time(), _entrada_red, _entrada_vertical_red)
-
-func _al_sincronizar_dron() -> void:
-	_actualizar_nivel_tanques()
-	if not is_multiplayer_authority():
-		return
-	if multiplayer.is_server():
-		pivot.rotation.x = apuntamiento_vertical
-		return
-	pivot.rotation.x = lerpf(_apuntamiento_predicho, apuntamiento_vertical, 0.1)
-	_apuntamiento_predicho = pivot.rotation.x
-	recibir_snapshot_autoritativo(
-		global_position,
-		global_rotation,
-		velocity,
-		Time.get_ticks_msec()
 	)
 
 func _configurar_colision() -> void:
@@ -423,77 +356,35 @@ func _configurar_colision() -> void:
 	collision_shape.shape = body_shape
 
 func _input(event: InputEvent) -> void:
-	if not is_multiplayer_authority() or not is_mouse_captured or _menu_pausa_abierto:
+	if not is_mouse_captured or _menu_pausa_abierto:
 		return
 	if event is InputEventMouseMotion:
 		mouse_input += event.relative
 
 func _physics_process(delta: float) -> void:
-	var hay_red := multiplayer.has_multiplayer_peer()
-	var es_servidor := hay_red and multiplayer.is_server()
-	var autoridad_local := is_multiplayer_authority()
-	if hay_red and not es_servidor and not autoridad_local:
-		_actualizar_manguera_fisica(delta)
-		return
-
 	var movimiento := Vector2.ZERO
 	var vertical := 0.0
 	var movimiento_mouse := Vector2.ZERO
-	if autoridad_local and not _menu_pausa_abierto:
+	if not _menu_pausa_abierto:
 		movimiento = Input.get_vector(
 			"drone_left", "drone_right", "drone_forward", "drone_backward"
 		)
 		vertical = Input.get_axis("drone_descend", "drone_ascend")
 		if is_mouse_captured:
 			movimiento_mouse = mouse_input
-	if autoridad_local:
-		mouse_input = Vector2.ZERO
-	elif es_servidor:
-		movimiento = _entrada_red
-		vertical = _entrada_vertical_red
-		movimiento_mouse = _mouse_red
-		_mouse_red = Vector2.ZERO
-	if autoridad_local and hay_red and not es_servidor:
-		rpc_id(
-			1,
-			"_rpc_actualizar_entrada",
-			movimiento,
-			vertical,
-			movimiento_mouse,
-			mouse_sensitivity
-		)
+	mouse_input = Vector2.ZERO
 
 	_simular_vuelo(delta, movimiento, vertical, movimiento_mouse)
-	if es_servidor and not autoridad_local:
-		_actualizar_manguera_fisica(delta)
-	if autoridad_local:
-		_actualizar_fov_velocidad()
-		_actualizar_recarga(delta, hay_red, es_servidor)
-		if (
-			not _menu_pausa_abierto
-			and Input.is_action_just_pressed("drone_special")
-		):
-			_solicitar_habilidad_especial(hay_red, es_servidor)
-		if (
-			not _menu_pausa_abierto
-			and Input.is_action_just_pressed("drone_retardant")
-		):
-			_solicitar_retardante(hay_red, es_servidor)
-		if hay_red:
-			_actualizar_disparo_multijugador(delta, es_servidor)
-		else:
-			_actualizar_disparo_solitario(delta)
-		_actualizar_hud_local(delta)
-	if es_servidor:
-		_procesar_recarga_servidor(delta)
-		if not autoridad_local:
-			_actualizar_disparo_multijugador(delta, true)
-	if es_servidor or not hay_red:
-		_aplicar_dano_termico(delta)
-		_comprobar_aterrizaje()
-	if hay_red and autoridad_local:
-		_posicion_predicha = global_position
-		_rotacion_predicha = global_rotation
+	_actualizar_fov_velocidad()
+	_actualizar_recarga(delta)
+	if not _menu_pausa_abierto and Input.is_action_just_pressed("drone_special"):
+		_solicitar_habilidad_especial()
+	if not _menu_pausa_abierto and Input.is_action_just_pressed("drone_retardant"):
+		_ejecutar_retardante()
+	_actualizar_disparo_solitario(delta)
+	_actualizar_hud_local(delta)
+	_aplicar_dano_termico(delta)
+	_comprobar_aterrizaje()
 
 func _simular_vuelo(
 	delta: float,
@@ -507,8 +398,6 @@ func _simular_vuelo(
 		pivot.rotate_x(-entrada_mouse.y * mouse_sensitivity)
 		pivot.rotation.x = clampf(pivot.rotation.x, deg_to_rad(-45.0), deg_to_rad(30.0))
 	apuntamiento_vertical = pivot.rotation.x
-	if is_multiplayer_authority():
-		_apuntamiento_predicho = pivot.rotation.x
 	var local_motion := Vector3(input_vector.x, 0.0, input_vector.y)
 	var world_motion := (transform.basis * local_motion).normalized()
 	var carga := agua_actual / agua_maxima if agua_maxima > 0.0 else 0.0
@@ -527,21 +416,19 @@ func _simular_vuelo(
 	velocity.y = move_toward(velocity.y, vertical_input * velocidad_vertical, aceleracion * delta)
 	move_and_slide()
 	_actualizar_animaciones(delta, input_vector, vertical_input)
-	if is_multiplayer_authority() or not multiplayer.has_multiplayer_peer():
-		obtener_info_puntería()
-		if input_vector == Vector2.ZERO and vertical_input == 0.0:
-			idle_timer += delta
-			if idle_timer > 10.0 and idle_timer < 10.2 and _hud_vigente():
-				hud_node.trigger_hartman_warning("idle")
-		else:
-			idle_timer = 0.0
-	if multiplayer.is_server() or not multiplayer.has_multiplayer_peer():
-		collision_cooldown = maxf(0.0, collision_cooldown - delta)
-		if get_slide_collision_count() > 0 and collision_cooldown <= 0.0 and velocity.length() > 6.0:
-			current_health = maxf(0.0, current_health - clampf(velocity.length() * 1.5, 5.0, 30.0))
-			collision_cooldown = 1.0
-			if _hud_vigente():
-				hud_node.trigger_hartman_warning("collision_damage")
+	obtener_info_puntería()
+	if input_vector == Vector2.ZERO and vertical_input == 0.0:
+		idle_timer += delta
+		if idle_timer > 10.0 and idle_timer < 10.2 and _hud_vigente():
+			hud_node.trigger_hartman_warning("idle")
+	else:
+		idle_timer = 0.0
+	collision_cooldown = maxf(0.0, collision_cooldown - delta)
+	if get_slide_collision_count() > 0 and collision_cooldown <= 0.0 and velocity.length() > 6.0:
+		current_health = maxf(0.0, current_health - clampf(velocity.length() * 1.5, 5.0, 30.0))
+		collision_cooldown = 1.0
+		if _hud_vigente():
+			hud_node.trigger_hartman_warning("collision_damage")
 
 func _actualizar_animaciones(delta: float, movement: Vector2, vertical_input: float) -> void:
 	var moving := movement.length_squared() > 0.01 or absf(vertical_input) > 0.01
@@ -610,7 +497,7 @@ func _actualizar_fov_velocidad() -> void:
 	fov_tween = create_tween()
 	fov_tween.tween_property(cam, "fov", target_fov, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
-func _actualizar_recarga(delta: float, hay_red: bool, es_servidor: bool) -> void:
+func _actualizar_recarga(delta: float) -> void:
 	var accion_recarga_presionada: bool = (
 		(InputMap.has_action("drone_refill") and Input.is_action_pressed("drone_refill"))
 		or Input.is_key_pressed(KEY_E)
@@ -619,11 +506,6 @@ func _actualizar_recarga(delta: float, hay_red: bool, es_servidor: bool) -> void
 		not _menu_pausa_abierto and accion_recarga_presionada
 	)
 	_actualizar_manguera_fisica(delta)
-	if hay_red:
-		if not es_servidor and recarga_solicitada != _recarga_solicitada_anterior:
-			rpc_id(1, "_rpc_solicitar_recarga", recarga_solicitada)
-		_recarga_solicitada_anterior = recarga_solicitada
-		return
 	if bombeo_continuo_activo:
 		_procesar_bombeo_continuo(delta)
 		return
@@ -665,7 +547,6 @@ func _actualizar_disparo_solitario(delta: float) -> void:
 	var used_water := minf(agua_actual, gasto_por_segundo * delta)
 	agua_actual = clampf(agua_actual - used_water, 0.0, agua_maxima)
 	agua_cambiada.emit(agua_actual)
-	NetworkManager.registrar_agua_usada(get_multiplayer_authority(), used_water)
 	_actualizar_nivel_tanques()
 	_notificar_alcance_chorro(apuntando_fuego_fuera_de_alcance)
 	if _aplicar_agua_bajo_dron(used_water):
@@ -682,127 +563,6 @@ func _actualizar_disparo_solitario(delta: float) -> void:
 					hud_node.trigger_hartman_warning("wasted_water")
 				else:
 					hud_node.call("trigger_hartman_warning", "wasted_water", causa)
-
-func _actualizar_disparo_multijugador(delta: float, es_servidor: bool) -> void:
-	if bombeo_continuo_activo:
-		if not es_servidor and _rociado_solicitado_anterior:
-			rpc_id(
-				1,
-				"solicitar_rociar",
-				false,
-				(-nozzle.global_basis.z).normalized()
-			)
-		_rociado_solicitado = false
-		_rociado_solicitado_anterior = false
-		_agua_pendiente_rociado = 0.0
-		_tiempo_aplicar_agua = 0.0
-		is_discharging = true
-		return
-	var activo := (
-		is_multiplayer_authority()
-		and not _menu_pausa_abierto
-		and Input.is_action_pressed("drone_spray")
-	)
-	if es_servidor:
-		if is_multiplayer_authority():
-			_actualizar_intencion_rociado_local(
-				activo,
-				(-nozzle.global_basis.z).normalized()
-			)
-		_procesar_rociado_servidor(delta)
-		return
-
-	is_discharging = activo and agua_actual > 0.0
-	_tiempo_intencion_agua += delta
-	var direccion := (-nozzle.global_basis.z).normalized()
-	if activo != _rociado_solicitado_anterior:
-		_rociado_solicitado = activo
-		_direccion_rociado = direccion
-		rpc_id(1, "solicitar_rociar", activo, direccion)
-		_tiempo_intencion_agua = 0.0
-	elif activo and _tiempo_intencion_agua >= INTERVALO_INTENCION_AGUA:
-		_direccion_rociado = direccion
-		rpc_id(1, "solicitar_rociar", true, direccion)
-		_tiempo_intencion_agua = 0.0
-	_rociado_solicitado_anterior = activo
-	if activo:
-		obtener_info_puntería()
-		_notificar_alcance_chorro(apuntando_fuego_fuera_de_alcance)
-	else:
-		_notificar_alcance_chorro(false)
-
-func _actualizar_intencion_rociado_local(activo: bool, direccion: Vector3) -> void:
-	_rociado_solicitado = activo
-	_direccion_rociado = direccion.normalized()
-	_rociado_solicitado_anterior = activo
-	is_discharging = activo and agua_actual > 0.0
-
-@rpc("any_peer", "call_remote", "reliable")
-func solicitar_rociar(activo: bool, direccion: Vector3) -> void:
-	if not multiplayer.is_server():
-		return
-	var peer_id := multiplayer.get_remote_sender_id()
-	if not _validar_solicitud_remota(peer_id):
-		return
-	_actualizar_solicitud_rociado_servidor(activo, direccion, peer_id)
-
-func _actualizar_solicitud_rociado_servidor(
-	activo: bool,
-	direccion: Vector3,
-	peer_id: int
-) -> void:
-	if not _validar_solicitud_remota(peer_id):
-		return
-	if activo:
-		if agua_actual <= 0.0:
-			return
-		var direccion_actual := (-nozzle.global_basis.z).normalized()
-		if direccion.length_squared() < 0.5 or direccion.normalized().dot(direccion_actual) < 0.65:
-			return
-	_rociado_solicitado = activo
-	is_discharging = activo and agua_actual > 0.0
-
-func _validar_solicitud_remota(peer_id: int) -> bool:
-	var datos: Dictionary = NetworkManager.jugadores.get(peer_id, {})
-	return (
-		peer_id == get_multiplayer_authority()
-		and not datos.is_empty()
-		and str(datos.get("rol_dron", "")) == str(rol_actual.identificador)
-	)
-
-func _procesar_rociado_servidor(delta: float) -> void:
-	if not _rociado_solicitado or agua_actual <= 0.0:
-		is_discharging = false
-		_agua_pendiente_rociado = 0.0
-		_tiempo_aplicar_agua = 0.0
-		_tiempo_desperdicio_continuo = 0.0
-		return
-	is_discharging = true
-	var usado := minf(agua_actual, gasto_por_segundo * delta)
-	agua_actual = maxf(agua_actual - usado, 0.0)
-	agua_cambiada.emit(agua_actual)
-	NetworkManager.registrar_agua_usada(get_multiplayer_authority(), usado)
-	_actualizar_nivel_tanques()
-	if usado <= 0.0:
-		is_discharging = false
-		_rociado_solicitado = false
-		return
-
-	_agua_pendiente_rociado += usado
-	_tiempo_aplicar_agua += delta
-	if _tiempo_aplicar_agua < INTERVALO_INTENCION_AGUA:
-		return
-	if _aplicar_agua_bajo_dron(_agua_pendiente_rociado):
-		_tiempo_desperdicio_continuo = 0.0
-	else:
-		wasted_water_time += _tiempo_aplicar_agua
-		_tiempo_desperdicio_continuo += _tiempo_aplicar_agua
-		if _tiempo_desperdicio_continuo >= 0.35:
-			_tiempo_desperdicio_continuo = 0.0
-			if _hud_vigente():
-				hud_node.trigger_hartman_warning("wasted_water")
-	_agua_pendiente_rociado = 0.0
-	_tiempo_aplicar_agua = 0.0
 
 func _calcular_dano_extincion(cantidad_agua: float) -> float:
 	if cantidad_agua <= 0.0 or gasto_por_segundo <= 0.0:
@@ -909,8 +669,7 @@ func _aplicar_agua_a_celdas_en_chorro(
 	for posicion: Vector3 in celdas:
 		if not is_instance_valid(FireGridServer) or not FireGridServer.activa:
 			break
-		apagadas += FireGridServer.aplicar_agua_atribuida(
-			get_multiplayer_authority(),
+		apagadas += FireGridServer.aplicar_agua(
 			posicion,
 			1.25,
 			cantidad
@@ -970,7 +729,7 @@ func _obtener_punto_impacto_chorro(direccion: Vector3) -> Variant:
 		return null
 	return impacto.get("position")
 
-func _solicitar_habilidad_especial(hay_red: bool, es_servidor: bool) -> void:
+func _solicitar_habilidad_especial() -> void:
 	if not is_instance_valid(rol_actual):
 		return
 	var informacion := obtener_info_puntería()
@@ -980,23 +739,9 @@ func _solicitar_habilidad_especial(hay_red: bool, es_servidor: bool) -> void:
 		posicion = posicion_variant
 	if posicion == Vector3.ZERO:
 		posicion = nozzle.global_position + (-nozzle.global_basis.z).normalized() * rol_actual.alcance_termico
-	if not hay_red:
-		_ejecutar_habilidad_especial(multiplayer.get_unique_id(), posicion)
-	elif es_servidor:
-		_ejecutar_habilidad_especial(multiplayer.get_unique_id(), posicion)
-	else:
-		rpc_id(1, "solicitar_habilidad_especial", posicion)
+	_ejecutar_habilidad_especial(posicion)
 
-@rpc("any_peer", "call_remote", "reliable", 0)
-func solicitar_habilidad_especial(posicion: Vector3) -> void:
-	if not multiplayer.is_server():
-		return
-	var peer_id := multiplayer.get_remote_sender_id()
-	if not _validar_solicitud_remota(peer_id):
-		return
-	_ejecutar_habilidad_especial(peer_id, posicion)
-
-func _ejecutar_habilidad_especial(peer_id: int, posicion: Vector3) -> void:
+func _ejecutar_habilidad_especial(posicion: Vector3) -> void:
 	if not is_instance_valid(rol_actual):
 		return
 	var ahora_ms := Time.get_ticks_msec()
@@ -1013,10 +758,8 @@ func _ejecutar_habilidad_especial(peer_id: int, posicion: Vector3) -> void:
 				return
 			agua_actual = maxf(agua_actual - rol_actual.costo_especial_agua, 0.0)
 			agua_cambiada.emit(agua_actual)
-			NetworkManager.registrar_agua_usada(peer_id, rol_actual.costo_especial_agua)
 			_actualizar_nivel_tanques()
-			FireGridServer.aplicar_agua_atribuida(
-				peer_id,
+			FireGridServer.aplicar_agua(
 				impacto,
 				rol_actual.radio_especial,
 				minf(
@@ -1028,14 +771,7 @@ func _ejecutar_habilidad_especial(peer_id: int, posicion: Vector3) -> void:
 			)
 			exito = true
 		"explorador":
-			if peer_id == multiplayer.get_unique_id() and not multiplayer.has_multiplayer_peer():
-				activar_vision_termica_local(rol_actual.alcance_termico, rol_actual.duracion_especial)
-			else:
-				NetworkManager.notificar_pulso_termico(
-					peer_id,
-					rol_actual.alcance_termico,
-					rol_actual.duracion_especial
-				)
+			activar_vision_termica_local(rol_actual.alcance_termico, rol_actual.duracion_especial)
 			exito = true
 		"tactico":
 			var desde_dron := posicion - global_position
@@ -1046,60 +782,25 @@ func _ejecutar_habilidad_especial(peer_id: int, posicion: Vector3) -> void:
 				or desde_dron.normalized().dot(-global_basis.z) < 0.0
 			):
 				return
-			var nombre_piloto := str(get_meta("nombre_jugador", NetworkManager.nombre_local))
-			if multiplayer.has_multiplayer_peer():
-				NetworkManager.difundir_marca_objetivo(
-					posicion,
-					nombre_piloto,
-					rol_actual.duracion_marca_objetivo
-				)
-			elif _hud_vigente() and hud_node.has_method("mostrar_marca_objetivo"):
-				hud_node.call(
-					"mostrar_marca_objetivo",
-					posicion,
-					nombre_piloto,
-					rol_actual.duracion_marca_objetivo
-				)
+			var nombre_piloto := str(get_meta("nombre_jugador", "Piloto"))
+			mostrar_marca_objetivo_local(
+				posicion,
+				nombre_piloto,
+				rol_actual.duracion_marca_objetivo
+			)
 			exito = true
 	if exito:
 		_proxima_habilidad_ms = ahora_ms + int(rol_actual.enfriamiento_especial * 1000.0)
 
 func activar_vision_termica_local(alcance: float, duracion: float) -> void:
-	if (
-		is_multiplayer_authority()
-		and _hud_vigente()
-		and hud_node.has_method("activar_vision_termica")
-	):
+	if _hud_vigente() and hud_node.has_method("activar_vision_termica"):
 		hud_node.call("activar_vision_termica", alcance, duracion)
 
 func mostrar_marca_objetivo_local(posicion: Vector3, nombre_piloto: String, duracion: float) -> void:
-	if (
-		is_multiplayer_authority()
-		and _hud_vigente()
-		and hud_node.has_method("mostrar_marca_objetivo")
-	):
+	if _hud_vigente() and hud_node.has_method("mostrar_marca_objetivo"):
 		hud_node.call("mostrar_marca_objetivo", posicion, nombre_piloto, duracion)
 
-func _solicitar_retardante(hay_red: bool, es_servidor: bool) -> void:
-	if not is_instance_valid(rol_actual) or str(rol_actual.identificador) != "explorador":
-		return
-	if not hay_red:
-		_ejecutar_retardante_autoritativo()
-	elif es_servidor:
-		_ejecutar_retardante_autoritativo()
-	else:
-		rpc_id(1, "solicitar_retardante")
-
-@rpc("any_peer", "call_remote", "reliable", 0)
-func solicitar_retardante() -> void:
-	if not multiplayer.is_server():
-		return
-	var peer_id := multiplayer.get_remote_sender_id()
-	if not _validar_solicitud_remota(peer_id):
-		return
-	_ejecutar_retardante_autoritativo()
-
-func _ejecutar_retardante_autoritativo() -> void:
+func _ejecutar_retardante() -> void:
 	if (
 		not is_instance_valid(rol_actual)
 		or str(rol_actual.identificador) != "explorador"
@@ -1125,31 +826,6 @@ func _ejecutar_retardante_autoritativo() -> void:
 	_actualizar_nivel_tanques()
 	_proximo_retardante_ms = Time.get_ticks_msec() + int(rol_actual.enfriamiento_retardante * 1000.0)
 
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_solicitar_recarga(activo: bool) -> void:
-	if not multiplayer.is_server():
-		return
-	var peer_id := multiplayer.get_remote_sender_id()
-	if peer_id != get_multiplayer_authority() or not NetworkManager.jugadores.has(peer_id):
-		return
-	recarga_solicitada = activo
-	is_refilling = activo and is_near_water_source and not tanque_lleno()
-
-func _procesar_recarga_servidor(delta: float) -> void:
-	if bombeo_continuo_activo:
-		is_refilling = false
-		is_discharging = true
-		_procesar_bombeo_continuo(delta)
-		return
-	is_refilling = (
-		recarga_solicitada
-		and is_near_water_source
-		and not tanque_lleno()
-		and _manguera_toca_agua
-	)
-	if is_near_river_water and is_refilling:
-		recibir_agua(recarga_por_segundo * delta)
-
 func _procesar_bombeo_continuo(delta: float) -> void:
 	if not bombeo_continuo_activo or delta <= 0.0:
 		return
@@ -1157,117 +833,9 @@ func _procesar_bombeo_continuo(delta: float) -> void:
 	var cantidad_agua: float = gasto_por_segundo * delta
 	if cantidad_agua <= 0.0:
 		return
-	NetworkManager.registrar_agua_usada(get_multiplayer_authority(), cantidad_agua)
 	_aplicar_agua_bajo_dron(cantidad_agua)
 
-func _esta_sobre_rio_reabastecible() -> bool:
-	if (
-		not is_instance_valid(terrain_generator)
-		or terrain_generator.is_queued_for_deletion()
-		or not terrain_generator.has_method("get_river_center_x")
-		or not terrain_generator.has_method("get_river_width")
-		or not terrain_generator.has_method("get_river_surface_y")
-	):
-		return false
-	var centro_rio_x: float = float(
-		terrain_generator.call("get_river_center_x", global_position.z)
-	)
-	var ancho_rio: float = float(terrain_generator.call("get_river_width"))
-	var altura_superficie: float = float(
-		terrain_generator.call("get_river_surface_y", global_position.z)
-	)
-	var diferencia_altura: float = global_position.y - altura_superficie
-	return (
-		absf(global_position.x - centro_rio_x) <= ancho_rio * 0.5
-		and diferencia_altura <= 15.0
-		and diferencia_altura >= -1.0
-	)
-
-@rpc("any_peer", "call_remote", "unreliable_ordered", 2)
-func _rpc_actualizar_entrada(
-	movimiento: Vector2,
-	vertical: float,
-	movimiento_mouse: Vector2,
-	sensibilidad: float
-) -> void:
-	if not multiplayer.is_server():
-		return
-	var peer_id := multiplayer.get_remote_sender_id()
-	if peer_id != get_multiplayer_authority() or not NetworkManager.jugadores.has(peer_id):
-		return
-	_entrada_red = movimiento.limit_length(1.0)
-	_entrada_vertical_red = clampf(vertical, -1.0, 1.0)
-	mouse_sensitivity = clampf(sensibilidad, 0.0005, 0.01)
-	_mouse_red += movimiento_mouse.limit_length(150.0)
-
-func recibir_snapshot_autoritativo(
-	posicion: Vector3,
-	rotacion: Vector3,
-	velocidad_recibida: Vector3,
-	tiempo_ms: int
-) -> void:
-	if is_multiplayer_authority():
-		var diferencia := _posicion_predicha.distance_to(posicion)
-		if diferencia > UMBRAL_CORRECCION_METROS:
-			_posicion_predicha = _posicion_predicha.lerp(posicion, 0.2)
-		else:
-			_posicion_predicha = _posicion_predicha.lerp(posicion, 0.05)
-		global_position = _posicion_predicha
-		_rotacion_predicha = _interpolar_rotacion(_rotacion_predicha, rotacion, 0.1)
-		global_rotation = _rotacion_predicha
-		pivot.rotation.x = lerpf(_apuntamiento_predicho, apuntamiento_vertical, 0.1)
-		_apuntamiento_predicho = pivot.rotation.x
-		velocity = velocidad_recibida
-		return
-	_historial_posiciones.append(posicion)
-	_historial_rotaciones.append(rotacion)
-	_historial_tiempos_ms.append(tiempo_ms)
-	_historial_apuntamientos.append(apuntamiento_vertical)
-	while _historial_tiempos_ms.size() > 8:
-		_historial_posiciones.remove_at(0)
-		_historial_rotaciones.remove_at(0)
-		_historial_tiempos_ms.remove_at(0)
-		_historial_apuntamientos.remove_at(0)
-
-func _interpolar_rotacion(origen: Vector3, destino: Vector3, peso: float) -> Vector3:
-	return Vector3(
-		lerp_angle(origen.x, destino.x, peso),
-		lerp_angle(origen.y, destino.y, peso),
-		lerp_angle(origen.z, destino.z, peso)
-	)
-
-func _interpolar_snapshot_remoto() -> void:
-	if _historial_tiempos_ms.size() < 2:
-		return
-	var tiempo_render := Time.get_ticks_msec() - RETRASO_INTERPOLACION_MS
-	var indice_actual := _historial_tiempos_ms.size() - 1
-	for indice in range(1, _historial_tiempos_ms.size()):
-		if _historial_tiempos_ms[indice] >= tiempo_render:
-			indice_actual = indice
-			break
-	var indice_anterior := maxi(indice_actual - 1, 0)
-	var tiempo_anterior := _historial_tiempos_ms[indice_anterior]
-	var tiempo_actual := _historial_tiempos_ms[indice_actual]
-	var duracion := maxi(tiempo_actual - tiempo_anterior, 1)
-	var factor := clampf(float(tiempo_render - tiempo_anterior) / float(duracion), 0.0, 1.0)
-	global_position = _historial_posiciones[indice_anterior].lerp(
-		_historial_posiciones[indice_actual],
-		factor
-	)
-	global_rotation = _interpolar_rotacion(
-		_historial_rotaciones[indice_anterior],
-		_historial_rotaciones[indice_actual],
-		factor
-	)
-	pivot.rotation.x = lerpf(
-		_historial_apuntamientos[indice_anterior],
-		_historial_apuntamientos[indice_actual],
-		factor
-	)
-
 func _actualizar_hud_local(delta: float) -> void:
-	if not is_multiplayer_authority():
-		return
 	if _hud_vigente() and hud_node.has_method("actualizar_estado_recarga"):
 		hud_node.call("actualizar_estado_recarga", is_refilling)
 	if _hud_vigente() and hud_node.has_method("actualizar_estado_bombeo"):
@@ -1635,8 +1203,6 @@ func _on_tree_extinguished(total_apagados: int) -> void:
 func recibir_agua(cantidad: float) -> void:
 	if cantidad <= 0.0:
 		return
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
-		return
 	agua_actual = clampf(agua_actual + cantidad, 0.0, agua_maxima)
 	agua_cambiada.emit(agua_actual)
 	_actualizar_nivel_tanques()
@@ -1649,17 +1215,12 @@ func tanque_lleno() -> bool:
 func set_fuente_agua_cercana(esta_cerca: bool, presionando_recarga: bool = false) -> void:
 	is_near_refill_station = esta_cerca
 	is_near_water_source = is_near_refill_station or is_near_river_water
-	if (
-		not multiplayer.has_multiplayer_peer()
-		or multiplayer.is_server()
-		or is_multiplayer_authority()
-	):
-		is_refilling = (
-			is_near_water_source
-			and presionando_recarga
-			and not tanque_lleno()
-			and _manguera_toca_agua
-		)
+	is_refilling = (
+		is_near_water_source
+		and presionando_recarga
+		and not tanque_lleno()
+		and _manguera_toca_agua
+	)
 
 func puede_recargar_en_superficie(posicion_agua: Vector3) -> bool:
 	if (
@@ -2197,13 +1758,11 @@ func _crear_manguera_succion() -> void:
 	manguera_succion.call(
 		"configurar",
 		longitud_manguera_maxima,
-		not NetworkManager.es_servidor_headless()
+		true
 	)
 	add_child(manguera_succion)
 
 func crear_efectos() -> void:
-	if NetworkManager.es_servidor_headless():
-		return
 	water_stream = _crear_particulas(
 		"ChorroAgua", self, Vector3.ZERO, 720, 1.25,
 		Vector3(0.0, 0.0, -1.0), 32.0, 7.0, Color(0.66, 0.88, 1.0, 0.88)
@@ -2388,12 +1947,6 @@ func _actualizar_manguera_fisica(delta: float) -> void:
 		is_discharging = false
 		return
 	var solicitud_despliegue: bool = recarga_solicitada
-	if (
-		multiplayer.has_multiplayer_peer()
-		and not multiplayer.is_server()
-		and not is_multiplayer_authority()
-	):
-		solicitud_despliegue = is_refilling
 	var datos_agua: Dictionary = _obtener_posicion_superficie_agua()
 	var tiene_objetivo_agua: bool = not datos_agua.is_empty()
 	var posicion_agua: Vector3 = Vector3.ZERO

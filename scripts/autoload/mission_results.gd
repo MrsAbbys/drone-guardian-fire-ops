@@ -4,7 +4,6 @@ signal mision_finalizada(victoria: bool, motivo: String)
 
 const RUTA_RESULTADOS: String = "res://scenes/ui/resultados.tscn"
 const RUTA_MENU: String = "res://scenes/menus/main_menu.tscn"
-const DURACION_MISION_SEGUNDOS: float = 900.0
 const CLAVES_NOMBRE_MISION: Dictionary = {
 	"res://scenes/levels/escena_aguarague.tscn": "MENU_SCENARIO_AGUARAGUE",
 	"res://scenes/levels/escena_campo_pajoso.tscn": "MENU_SCENARIO_CAMPO",
@@ -41,7 +40,7 @@ func _al_cambiar_escena() -> void:
 	if not is_instance_valid(gestor):
 		return
 	ruta_mision = escena.scene_file_path
-	escenario_id = str(NetworkManager.configuracion_sala.get("escenario", escena.name))
+	escenario_id = escena.name
 	_inicio_mision_ms = Time.get_ticks_msec()
 	_resultado_publicado = false
 	_motivo_final = ""
@@ -50,7 +49,9 @@ func _al_cambiar_escena() -> void:
 		_mision_activa = false
 		push_error("MissionResults no tiene su temporizador de límite disponible.")
 		return
-	_temporizador_limite.start(DURACION_MISION_SEGUNDOS)
+	_temporizador_limite.start(
+		MissionLaunchOptions.obtener_duracion_mision_segundos()
+	)
 
 
 func _al_agotar_tiempo() -> void:
@@ -59,7 +60,11 @@ func _al_agotar_tiempo() -> void:
 
 func tiempo_restante_segundos() -> float:
 	if not _mision_activa:
-		return 0.0 if _resultado_publicado else DURACION_MISION_SEGUNDOS
+		return (
+			0.0
+			if _resultado_publicado
+			else MissionLaunchOptions.obtener_duracion_mision_segundos()
+		)
 	if not is_instance_valid(_temporizador_limite):
 		return 0.0
 	return maxf(_temporizador_limite.time_left, 0.0)
@@ -68,8 +73,6 @@ func tiempo_restante_segundos() -> float:
 func finalizar_mision(victoria: bool, motivo: String = "mision_fallida") -> void:
 	if not _mision_activa or _resultado_publicado:
 		return
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
-		return
 	_mision_activa = false
 	if is_instance_valid(_temporizador_limite):
 		_temporizador_limite.stop()
@@ -77,8 +80,6 @@ func finalizar_mision(victoria: bool, motivo: String = "mision_fallida") -> void
 	_motivo_final = motivo
 	resultado_actual = _crear_resultado(victoria)
 	mision_finalizada.emit(victoria, motivo)
-	if multiplayer.has_multiplayer_peer():
-		rpc("_rpc_mostrar_resultados", resultado_actual, ruta_mision)
 	_mostrar_resultados(resultado_actual, ruta_mision)
 
 
@@ -111,7 +112,9 @@ func _crear_resultado(victoria: bool) -> Dictionary:
 		if focos_totales > 0
 		else 0.0
 	)
-	var celdas_apagadas_por_equipo: int = NetworkManager.obtener_total_celdas_apagadas()
+	var celdas_apagadas_con_agua: int = (
+		FireGridServer.obtener_total_celdas_apagadas_por_agua()
+	)
 	return {
 		"victoria": victoria,
 		"motivo": _motivo_final,
@@ -131,7 +134,7 @@ func _crear_resultado(victoria: bool) -> Dictionary:
 		"porcentaje_bosque_perdido": float(
 			estadisticas_bosque.get("porcentaje_bosque_perdido", 0.0)
 		),
-		"celdas_apagadas_por_equipo": celdas_apagadas_por_equipo,
+		"celdas_apagadas_con_agua": celdas_apagadas_con_agua,
 		"focos_extinguidos_pct": focos_extinguidos_pct,
 		"integridad_dron_pct": integridad_dron_pct,
 		"aterrizo_en_base": victoria and _motivo_final == "aterrizaje_exitoso",
@@ -141,17 +144,12 @@ func _crear_resultado(victoria: bool) -> Dictionary:
 	}
 
 
-@rpc("authority", "call_remote", "reliable", 0)
-func _rpc_mostrar_resultados(datos: Dictionary, escena: String) -> void:
-	resultado_actual = datos.duplicate(true)
-	ruta_mision = escena
-	_mostrar_resultados(resultado_actual, ruta_mision)
-
-
 func _mostrar_resultados(datos: Dictionary, escena: String) -> void:
 	resultado_actual = datos.duplicate(true)
 	ruta_mision = escena
-	if OS.has_feature("dedicated_server") or DisplayServer.get_name() == "headless":
+	if is_instance_valid(FireGridServer):
+		FireGridServer.detener()
+	if DisplayServer.get_name() == "headless":
 		return
 	var error_cambio := get_tree().change_scene_to_file(RUTA_RESULTADOS)
 	if error_cambio != OK:
@@ -159,63 +157,13 @@ func _mostrar_resultados(datos: Dictionary, escena: String) -> void:
 
 
 func reintentar() -> void:
-	if not NetworkManager.codigo_sala.is_empty():
-		if multiplayer.is_server():
-			_recargar_mision_en_red(_obtener_ruta_reintento())
-		else:
-			rpc_id(1, "_rpc_solicitar_reintento")
-		return
 	if ruta_mision.is_empty() or not ResourceLoader.exists(ruta_mision):
 		push_error("No se conoce una escena válida para reintentar la misión.")
 		return
 	_recargar_escena(ruta_mision)
 
-
-@rpc("any_peer", "call_remote", "reliable", 0)
-func _rpc_solicitar_reintento() -> void:
-	if not multiplayer.is_server():
-		return
-	if multiplayer.get_remote_sender_id() != NetworkManager.anfitrion_id:
-		return
-	_recargar_mision_en_red(_obtener_ruta_reintento())
-
-
-func _obtener_ruta_reintento() -> String:
-	var escenario := str(NetworkManager.configuracion_sala.get("escenario", ""))
-	var ruta: String = NetworkManager.ESCENAS.get(escenario, "")
-	if ruta.is_empty():
-		push_error("No se encontró la escena para reiniciar la sala.")
-	return ruta
-
-
-func _recargar_mision_en_red(escena: String) -> void:
-	if escena.is_empty() or not NetworkManager.ESCENAS.values().has(escena):
-		push_error("Se rechazó una escena inválida al reiniciar la sala.")
-		return
-	rpc("_rpc_recargar_mision", escena)
-	_rpc_recargar_mision(escena)
-
-
-@rpc("authority", "call_remote", "reliable", 0)
-func _rpc_recargar_mision(escena: String) -> void:
-	if not NetworkManager.ESCENAS.values().has(escena):
-		push_error("El servidor envió una escena inválida para el reinicio.")
-		return
-	NetworkManager.reiniciar_estadisticas_mision()
-	_recargar_escena(escena)
-
-
 func _recargar_escena(escena: String) -> void:
 	MissionLaunchOptions.reapply_last_launch()
-	if (
-		NetworkManager.multiplayer.has_multiplayer_peer()
-		and not NetworkManager.codigo_sala.is_empty()
-	):
-		var error_cambio := get_tree().change_scene_to_file(escena)
-		if error_cambio != OK:
-			MissionLaunchOptions.cancel()
-			push_error("No se pudo reiniciar la misión (error %d)." % error_cambio)
-		return
 	var clave_nombre: String = str(
 		CLAVES_NOMBRE_MISION.get(escena, "LOADING_MISSION_UNKNOWN")
 	)
@@ -224,13 +172,6 @@ func _recargar_escena(escena: String) -> void:
 
 
 func volver_al_menu() -> void:
-	var multijugador_activo: bool = NetworkManager.multiplayer.has_multiplayer_peer()
-	if multijugador_activo:
-		NetworkManager.salir()
-		var error_cambio := get_tree().change_scene_to_file(RUTA_MENU)
-		if error_cambio != OK:
-			push_error("No se pudo volver al menú principal (error %d)." % error_cambio)
-		return
 	var error_cambio_local: Error = get_tree().change_scene_to_file(RUTA_MENU)
 	if error_cambio_local != OK:
 		push_error("No se pudo volver al menú principal (error %d)." % error_cambio_local)

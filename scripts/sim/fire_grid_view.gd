@@ -19,7 +19,7 @@ func configurar(arboles: Array[Node3D]) -> void:
 
 func _ready() -> void:
 	FireGridServer.celdas_modificadas.connect(_al_modificarse_celdas)
-	FireGridServer.estado_inicial.connect(_al_recibir_estado_inicial)
+	FireGridServer.grilla_configurada.connect(_al_configurarse_grilla)
 	_temporizador = Timer.new()
 	_temporizador.name = "TemporizadorVisualFireGrid"
 	_temporizador.wait_time = INTERVALO_RECONCILIACION
@@ -35,8 +35,8 @@ func _exit_tree() -> void:
 		_temporizador.stop()
 	if FireGridServer.celdas_modificadas.is_connected(_al_modificarse_celdas):
 		FireGridServer.celdas_modificadas.disconnect(_al_modificarse_celdas)
-	if FireGridServer.estado_inicial.is_connected(_al_recibir_estado_inicial):
-		FireGridServer.estado_inicial.disconnect(_al_recibir_estado_inicial)
+	if FireGridServer.grilla_configurada.is_connected(_al_configurarse_grilla):
+		FireGridServer.grilla_configurada.disconnect(_al_configurarse_grilla)
 	for indice in _visuales_por_celda.keys().duplicate():
 		_liberar_visual(int(indice))
 	_visuales_por_celda.clear()
@@ -53,7 +53,7 @@ func olvidar_visual_fuego(visual: Node3D) -> void:
 	for indice in celdas_anteriores:
 		_visuales_por_celda.erase(indice)
 
-func _al_recibir_estado_inicial(_datos: PackedByteArray) -> void:
+func _al_configurarse_grilla() -> void:
 	_reconstruir_mapa_arboles()
 	_reconciliar_visuales()
 
@@ -84,8 +84,17 @@ func _al_modificarse_celdas(deltas: Array) -> void:
 		var estado := int(delta_estado[1])
 		if indice < 0 or indice >= _estados_por_celda.size():
 			continue
+		var estado_anterior := int(_estados_por_celda[indice])
 		_estados_por_celda[indice] = estado
 		_actualizar_estado_arbol(indice, estado)
+		var arbol: Variant = _arboles_por_celda.get(indice)
+		if (
+			estado == ESTADO_ARDIENDO
+			and estado_anterior != ESTADO_ARDIENDO
+			and is_instance_valid(arbol)
+			and arbol is Node3D
+		):
+			AudioManager.reproducir_ignicion((arbol as Node3D).global_position)
 		if estado == ESTADO_SANO or estado == ESTADO_QUEMADO or estado == ESTADO_MOJADO:
 			_liberar_visual(indice)
 

@@ -47,7 +47,7 @@ var _progreso_actualizado: float = -1.0
 
 func _ready() -> void:
 	layer = 1
-	if NetworkManager.es_servidor_headless():
+	if DisplayServer.get_name() == "headless":
 		set_process(false)
 		return
 	_cargador = get_node_or_null("/root/CargadorEscenas")

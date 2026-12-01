@@ -15,7 +15,6 @@ const BLOQUEO_GUIA_ALARMA_MS: int = 4000
 const INTERVALO_MENSAJES_GUIA_MS: int = 2000
 const INTERVALO_ANIMO_POSICION_MS: int = 5000
 const INTERVALO_ANIMO_EXITO_MS: int = 4000
-const TIPOS_PING: Array[String] = ["fuego", "agua", "peligro"]
 const TEXTOS_ESCENA: Dictionary = {
 	"TopBar/TitleBox/GameTitle": "HUD_GAME_TITLE",
 	"TopBar/TitleBox/SectorLabel": "HUD_SECTOR_LABEL",
@@ -117,14 +116,6 @@ var _objetivo_critico_actual: Dictionary = {}
 var _objetivos_criticos_estado: Dictionary = {}
 var _tiempo_parpadeo_objetivo: float = 0.0
 var _texto_resumen_objetivos: String = ""
-var _escuadron_panel: PanelContainer
-var _escuadron_lista: VBoxContainer
-var _filas_escuadron: Dictionary = {}
-var _firma_escuadron: String = ""
-var _etiquetas_aliados: Dictionary = {}
-var _pings_tacticos: Array[Dictionary] = []
-var _indice_tipo_ping: int = 0
-var _indicador_ping: Label
 var _panel_eventos: PanelContainer
 var _scroll_eventos: ScrollContainer
 var _texto_eventos: Label
@@ -133,14 +124,9 @@ var _ultima_reaccion_posicion_ms: int = -10000
 var _ultima_reaccion_descarga_ms: int = -10000
 var _ultima_reaccion_exito_ms: int = -10000
 var _buena_posicion_previa: bool = false
-var _panel_marcador_final: PanelContainer
-var _texto_marcador_final: Label
 var _menu_pausa: Control
 var _menu_pausa_abierto: bool = false
 var _pauso_simulacion: bool = false
-var _temporizador_interfaz_cooperativa: Timer
-var _viento_inicializado: bool = false
-var _ultimo_evento_viento_ms: int = 0
 var _recarga_activa: bool = false
 var _bombeo_continuo_activo: bool = false
 var _manguera_fuera_alcance: bool = false
@@ -169,15 +155,11 @@ func _ready() -> void:
 	FireGridServer.objetivo_critico_amenazado.connect(_al_objetivo_critico_amenazado)
 	FireGridServer.objetivo_critico_perdido.connect(_al_objetivo_critico_perdido)
 	FireGridServer.objetivos_criticos_actualizados.connect(_al_resultado_objetivos_criticos)
-	NetworkManager.objetivo_critico_recibido.connect(_al_objetivo_critico_recibido_por_red)
-	NetworkManager.objetivos_criticos_finales_recibidos.connect(_al_resultado_objetivos_criticos_por_red)
-	NetworkManager.ping_tactico_recibido.connect(_al_recibir_ping_tactico)
-	NetworkManager.evento_tactico_recibido.connect(_al_recibir_evento_tactico)
-	NetworkManager.marcador_final_recibido.connect(_mostrar_marcador_final)
 	fire_manager = get_tree().root.find_child("FireManager", true, false)
 	if is_instance_valid(fire_manager):
 		_conectar_senal_fire_manager("fuegos_actualizados", _on_fuegos_actualizados)
 		_conectar_senal_fire_manager("incendio_controlado", _on_manager_incendio_controlado)
+		_conectar_senal_fire_manager("incendio_agotado", _on_manager_incendio_agotado)
 		_conectar_senal_fire_manager(
 			"incendio_descontrolado", _on_manager_incendio_descontrolado
 		)
@@ -211,7 +193,7 @@ func _ready() -> void:
 	_crear_indicador_viento()
 	_crear_indicadores_rol()
 	_crear_indicador_objetivo_critico()
-	_crear_interfaz_cooperativa()
+	_crear_minimapa_tactico()
 	_crear_indicador_regreso_base()
 	_crear_menu_pausa()
 	_adaptar_layout_hud()
@@ -374,7 +356,6 @@ func _process(delta: float) -> void:
 		)
 		water_bar.max_value = _agua_barra_maxima
 		water_bar.value = _agua_barra_visual
-	_actualizar_pings_tacticos()
 	_actualizar_alerta_objetivo_critico(delta)
 	if _rol_local == &"tactico":
 		_actualizar_etiqueta_rol()
@@ -432,19 +413,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		_alternar_menu_pausa()
 		get_viewport().set_input_as_handled()
 		return
-	if _menu_pausa_abierto:
-		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_G:
-		_colocar_ping_tactico()
-		_indice_tipo_ping = (_indice_tipo_ping + 1) % TIPOS_PING.size()
-		_actualizar_indicador_ping()
-	elif (
-		event is InputEventMouseButton
-		and event.pressed
-		and event.button_index == MOUSE_BUTTON_MIDDLE
-	):
-		_colocar_ping_tactico()
-
 func update_telemetry(alt: float, spd: float, dist: float, water: float, max_water: float, near_water: bool, health: float) -> void:
 	if lbl_alt:
 		lbl_alt.text = "%d M\n%s" % [int(alt), tr("HUD_ALTITUDE")]
@@ -676,7 +644,13 @@ func _completar_mision_incendio() -> void:
 			FireGridServer.obtener_puntaje_objetivos(),
 			FireGridServer.obtener_bono_objetivos()
 		)
-	_actualizar_guia_regreso_base()
+	MissionResults.finalizar_mision(true, "incendio_controlado")
+
+func _on_manager_incendio_agotado() -> void:
+	if is_fire_defeated or is_mission_failed:
+		return
+	is_mission_failed = true
+	MissionResults.finalizar_mision(false, "combustible_agotado")
 
 func _al_finalizar_mision(victoria: bool, motivo: String) -> void:
 	if victoria:
@@ -911,14 +885,6 @@ func _exit_tree() -> void:
 		_pulso_barra_agua.kill()
 	if is_instance_valid(speed_feedback_tween) and speed_feedback_tween.is_running():
 		speed_feedback_tween.kill()
-	if is_instance_valid(_temporizador_interfaz_cooperativa):
-		_temporizador_interfaz_cooperativa.stop()
-		if _temporizador_interfaz_cooperativa.timeout.is_connected(
-			_actualizar_interfaz_cooperativa
-		):
-			_temporizador_interfaz_cooperativa.timeout.disconnect(
-				_actualizar_interfaz_cooperativa
-			)
 	if FireGridServer.viento_cambiado.is_connected(_al_cambiar_viento):
 		FireGridServer.viento_cambiado.disconnect(_al_cambiar_viento)
 	if FireGridServer.viento_proximo.is_connected(_al_anunciar_viento):
@@ -929,16 +895,6 @@ func _exit_tree() -> void:
 		FireGridServer.objetivo_critico_perdido.disconnect(_al_objetivo_critico_perdido)
 	if FireGridServer.objetivos_criticos_actualizados.is_connected(_al_resultado_objetivos_criticos):
 		FireGridServer.objetivos_criticos_actualizados.disconnect(_al_resultado_objetivos_criticos)
-	if NetworkManager.objetivo_critico_recibido.is_connected(_al_objetivo_critico_recibido_por_red):
-		NetworkManager.objetivo_critico_recibido.disconnect(_al_objetivo_critico_recibido_por_red)
-	if NetworkManager.objetivos_criticos_finales_recibidos.is_connected(_al_resultado_objetivos_criticos_por_red):
-		NetworkManager.objetivos_criticos_finales_recibidos.disconnect(_al_resultado_objetivos_criticos_por_red)
-	if NetworkManager.ping_tactico_recibido.is_connected(_al_recibir_ping_tactico):
-		NetworkManager.ping_tactico_recibido.disconnect(_al_recibir_ping_tactico)
-	if NetworkManager.evento_tactico_recibido.is_connected(_al_recibir_evento_tactico):
-		NetworkManager.evento_tactico_recibido.disconnect(_al_recibir_evento_tactico)
-	if NetworkManager.marcador_final_recibido.is_connected(_mostrar_marcador_final):
-		NetworkManager.marcador_final_recibido.disconnect(_mostrar_marcador_final)
 	if MissionResults.mision_finalizada.is_connected(_al_finalizar_mision):
 		MissionResults.mision_finalizada.disconnect(_al_finalizar_mision)
 	if is_instance_valid(fire_manager):
@@ -950,6 +906,10 @@ func _exit_tree() -> void:
 			"incendio_controlado", _on_manager_incendio_controlado
 		):
 			fire_manager.disconnect("incendio_controlado", _on_manager_incendio_controlado)
+		if fire_manager.has_signal("incendio_agotado") and fire_manager.is_connected(
+			"incendio_agotado", _on_manager_incendio_agotado
+		):
+			fire_manager.disconnect("incendio_agotado", _on_manager_incendio_agotado)
 		if fire_manager.has_signal("incendio_descontrolado") and fire_manager.is_connected(
 			"incendio_descontrolado", _on_manager_incendio_descontrolado
 		):
@@ -961,18 +921,6 @@ func _exit_tree() -> void:
 			and arbol.is_connected("fuego_apagado", _on_tree_extinguished)
 		):
 			arbol.disconnect("fuego_apagado", _on_tree_extinguished)
-	for ping in _pings_tacticos:
-		var etiqueta: Label = ping.get("etiqueta")
-		var flecha: Label = ping.get("flecha")
-		if is_instance_valid(etiqueta):
-			etiqueta.queue_free()
-		if is_instance_valid(flecha):
-			flecha.queue_free()
-	for etiqueta in _etiquetas_aliados.values():
-		if is_instance_valid(etiqueta) and not etiqueta.is_queued_for_deletion():
-			etiqueta.queue_free()
-	_etiquetas_aliados.clear()
-	_filas_escuadron.clear()
 	_dron_local_objetivo = null
 	_helipuerto_base = null
 	_indicador_regreso_base = null
@@ -1057,13 +1005,6 @@ func _al_objetivo_critico_perdido(objetivo: Resource) -> void:
 		FireGridServer.obtener_datos_objetivo_critico(objetivo, "PERDIDO")
 	)
 
-func _al_objetivo_critico_recibido_por_red(datos: Dictionary) -> void:
-	if str(datos.get("estado", "")) == "AMENAZADO":
-		_registrar_evento("%s en peligro" % str(datos.get("nombre", "Objetivo crítico")))
-	elif str(datos.get("estado", "")) == "PERDIDO":
-		_registrar_evento("%s perdida" % str(datos.get("nombre", "Objetivo crítico")))
-	_actualizar_objetivo_critico(datos)
-
 func _actualizar_objetivo_critico(datos: Dictionary) -> void:
 	var identificador := str(datos.get("identificador", ""))
 	if identificador.is_empty():
@@ -1130,18 +1071,12 @@ func _actualizar_alerta_objetivo_critico(delta: float) -> void:
 func _al_resultado_objetivos_criticos(resumen: Array, puntaje: int, bono: int) -> void:
 	_mostrar_resumen_objetivos_criticos(resumen, puntaje, bono)
 
-func _al_resultado_objetivos_criticos_por_red(resumen: Array, puntaje: int, bono: int) -> void:
-	_mostrar_resumen_objetivos_criticos(resumen, puntaje, bono, true)
-
 func _mostrar_resumen_objetivos_criticos(
 	resumen: Array,
 	puntaje: int,
-	bono: int,
-	autorizado_por_red: bool = false
+	bono: int
 ) -> void:
 	if not obj_checklist or resumen.is_empty():
-		return
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server() and not autorizado_por_red:
 		return
 	var lineas := PackedStringArray([tr("HUD_CRITICAL_OBJECTIVE_RESULT")])
 	lineas.append(tr("HUD_OBJECTIVE_SCORE") % puntaje)
@@ -1187,26 +1122,7 @@ func _crear_indicador_objetivo_critico() -> void:
 	_flecha_objetivo_critico.visible = false
 	add_child(_flecha_objetivo_critico)
 
-func _crear_interfaz_cooperativa() -> void:
-	_escuadron_panel = PanelContainer.new()
-	_escuadron_panel.name = "PanelEscuadron"
-	_escuadron_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_aplicar_estilo_panel(_escuadron_panel, Color("#55d8ff"))
-	var espacio_escuadron := get_node_or_null("LeftColumn/LeftStack/SquadSlot") as MarginContainer
-	if not is_instance_valid(espacio_escuadron):
-		push_error("No se encontró el contenedor SquadSlot del HUD.")
-		return
-	espacio_escuadron.add_child(_escuadron_panel)
-	_escuadron_lista = VBoxContainer.new()
-	_escuadron_lista.add_theme_constant_override("separation", 8)
-	_escuadron_panel.add_child(_escuadron_lista)
-
-	var titulo_escuadron := Label.new()
-	titulo_escuadron.text = tr("HUD_SQUAD")
-	titulo_escuadron.add_theme_color_override("font_color", Color("#7fe8ff"))
-	titulo_escuadron.add_theme_font_size_override("font_size", 11)
-	_escuadron_lista.add_child(titulo_escuadron)
-
+func _crear_minimapa_tactico() -> void:
 	var radar: ColorRect = get_node_or_null("RightColumn/RightStack/TacticalRadar/MapSim")
 	if is_instance_valid(radar):
 		var minimapa := SCRIPT_MINIMAPA.new() as Control
@@ -1220,41 +1136,6 @@ func _crear_interfaz_cooperativa() -> void:
 		var leyenda := get_node_or_null("RightColumn/RightStack/TacticalRadar/Legend") as Label
 		if is_instance_valid(leyenda):
 			leyenda.text = tr("HUD_FIREGRID_LEGEND")
-
-	_indicador_ping = Label.new()
-	_indicador_ping.name = "TipoPingActual"
-	_indicador_ping.position = Vector2(264.0, 66.0)
-	_indicador_ping.add_theme_font_size_override("font_size", 10)
-	_indicador_ping.add_theme_color_override("font_color", Color("#ffe67a"))
-	add_child(_indicador_ping)
-	_actualizar_indicador_ping()
-
-	_panel_marcador_final = PanelContainer.new()
-	_panel_marcador_final.name = "MarcadorFinal"
-	_panel_marcador_final.anchor_left = 0.5
-	_panel_marcador_final.anchor_top = 0.5
-	_panel_marcador_final.anchor_right = 0.5
-	_panel_marcador_final.anchor_bottom = 0.5
-	_panel_marcador_final.offset_left = -290.0
-	_panel_marcador_final.offset_top = -165.0
-	_panel_marcador_final.offset_right = 290.0
-	_panel_marcador_final.offset_bottom = 165.0
-	_aplicar_estilo_panel(_panel_marcador_final, Color("#ffd451"))
-	_panel_marcador_final.visible = false
-	add_child(_panel_marcador_final)
-	_texto_marcador_final = Label.new()
-	_texto_marcador_final.name = "ResultadosPorJugador"
-	_texto_marcador_final.add_theme_font_size_override("font_size", 14)
-	_texto_marcador_final.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_panel_marcador_final.add_child(_texto_marcador_final)
-
-	_temporizador_interfaz_cooperativa = Timer.new()
-	_temporizador_interfaz_cooperativa.name = "TemporizadorHUDCooperativo"
-	_temporizador_interfaz_cooperativa.wait_time = 0.25
-	_temporizador_interfaz_cooperativa.timeout.connect(_actualizar_interfaz_cooperativa)
-	add_child(_temporizador_interfaz_cooperativa)
-	_temporizador_interfaz_cooperativa.start()
-	_actualizar_interfaz_cooperativa()
 
 func _aplicar_estilo_panel(panel: PanelContainer, color_borde: Color) -> void:
 	var estilo := StyleBoxFlat.new()
@@ -1329,12 +1210,8 @@ func _abrir_menu_pausa() -> void:
 	_menu_pausa_abierto = true
 	_menu_pausa.visible = true
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_pauso_simulacion = (
-		not multiplayer.has_multiplayer_peer() and not get_tree().paused
-	)
+	_pauso_simulacion = not get_tree().paused
 	if _pauso_simulacion:
-		if is_instance_valid(_temporizador_interfaz_cooperativa):
-			_temporizador_interfaz_cooperativa.stop()
 		get_tree().paused = true
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	if is_instance_valid(_dron_local_objetivo):
@@ -1346,8 +1223,6 @@ func _cerrar_menu_pausa() -> void:
 		return
 	if _pauso_simulacion:
 		get_tree().paused = false
-		if is_instance_valid(_temporizador_interfaz_cooperativa):
-			_temporizador_interfaz_cooperativa.start()
 	_menu_pausa_abierto = false
 	_pauso_simulacion = false
 	if is_instance_valid(_menu_pausa):
@@ -1363,260 +1238,6 @@ func _cerrar_menu_pausa() -> void:
 func _volver_al_menu_desde_pausa() -> void:
 	_cerrar_menu_pausa()
 	MissionResults.volver_al_menu()
-
-func _actualizar_interfaz_cooperativa() -> void:
-	_actualizar_lista_escuadron()
-	_actualizar_etiquetas_aliados()
-
-func _actualizar_lista_escuadron() -> void:
-	var ids: Array = NetworkManager.jugadores.keys()
-	if ids.is_empty() and is_instance_valid(_dron_local_objetivo):
-		ids.append(_dron_local_objetivo.get_multiplayer_authority())
-	ids.sort()
-	var firma := ""
-	for id_variant in ids:
-		var id := int(id_variant)
-		var datos: Dictionary = NetworkManager.jugadores.get(id, {})
-		firma += "%d:%s:%s:%s;" % [
-			id,
-			str(datos.get("nombre", "")),
-			str(datos.get("rol_dron", "")),
-			str(datos.get("equipo", "")),
-		]
-	if firma != _firma_escuadron:
-		for hijo in _escuadron_lista.get_children():
-			if hijo != _escuadron_lista.get_child(0):
-				_escuadron_lista.remove_child(hijo)
-				hijo.queue_free()
-		_filas_escuadron.clear()
-		for id_variant in ids:
-			var id := int(id_variant)
-			var fila := HBoxContainer.new()
-			fila.name = "Jugador_%d" % id
-			fila.add_theme_constant_override("separation", 4)
-			var icono := Label.new()
-			icono.custom_minimum_size = Vector2(18.0, 18.0)
-			icono.add_theme_font_size_override("font_size", 12)
-			fila.add_child(icono)
-			var texto := Label.new()
-			texto.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			texto.add_theme_font_size_override("font_size", 9)
-			fila.add_child(texto)
-			_escuadron_lista.add_child(fila)
-			_filas_escuadron[id] = {"icono": icono, "texto": texto}
-		_firma_escuadron = firma
-
-	for id_variant in ids:
-		var id := int(id_variant)
-		var datos: Dictionary = NetworkManager.jugadores.get(id, {})
-		var dron := NetworkManager.obtener_dron(id)
-		if not is_instance_valid(dron) and is_instance_valid(_dron_local_objetivo):
-			if id == _dron_local_objetivo.get_multiplayer_authority():
-				dron = _dron_local_objetivo
-		var agua := -1.0
-		var agua_maxima := 0.0
-		var vida := -1.0
-		var vida_maxima := 100.0
-		if is_instance_valid(dron):
-			agua = float(dron.get("agua_actual"))
-			agua_maxima = maxf(float(dron.get("agua_maxima")), 0.0)
-			vida = float(dron.get("current_health"))
-			vida_maxima = maxf(float(dron.get("max_health")), 1.0)
-		var porcentaje_agua := roundi(agua / agua_maxima * 100.0) if agua_maxima > 0.0 else -1
-		var porcentaje_vida := roundi(vida / vida_maxima * 100.0) if vida >= 0.0 else -1
-		var ping := int(datos.get("ping", 0))
-		var nombre := str(datos.get("nombre", NetworkManager.nombre_local))
-		var rol := str(datos.get("rol_dron", NetworkManager.rol_dron_local))
-		var fila: Dictionary = _filas_escuadron.get(id, {})
-		if fila.is_empty():
-			continue
-		var icono: Label = fila["icono"]
-		var texto: Label = fila["texto"]
-		icono.text = _icono_rol(rol)
-		icono.add_theme_color_override("font_color", _color_equipo(str(datos.get("equipo", "Equipo %d" % id))))
-		texto.text = "%s  A:%s%% V:%s%% %dms" % [
-			nombre,
-			str(porcentaje_agua) if porcentaje_agua >= 0 else "--",
-			str(porcentaje_vida) if porcentaje_vida >= 0 else "--",
-			ping,
-		]
-
-func _actualizar_etiquetas_aliados() -> void:
-	var camara: Camera3D = get_viewport().get_camera_3d()
-	var dron_local := _dron_local_objetivo
-	if not is_instance_valid(camara) or not is_instance_valid(dron_local):
-		for etiqueta_variant in _etiquetas_aliados.values():
-			var etiqueta_oculta: Label = etiqueta_variant
-			etiqueta_oculta.visible = false
-		return
-	var drones := NetworkManager.obtener_drones_por_id()
-	var vigentes: Dictionary = {}
-	var rectangulo := get_viewport().get_visible_rect()
-	for id_variant in drones.keys():
-		var id := int(id_variant)
-		var dron: Variant = drones[id]
-		if not is_instance_valid(dron) or not dron is Node3D or id == dron_local.get_multiplayer_authority():
-			continue
-		vigentes[id] = true
-		var etiqueta: Label = _etiquetas_aliados.get(id)
-		if not is_instance_valid(etiqueta):
-			etiqueta = Label.new()
-			etiqueta.name = "Aliado_%d" % id
-			etiqueta.size = Vector2(180.0, 24.0)
-			etiqueta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			etiqueta.add_theme_font_size_override("font_size", 12)
-			etiqueta.add_theme_color_override("font_shadow_color", Color.BLACK)
-			etiqueta.add_theme_constant_override("shadow_offset_x", 2)
-			etiqueta.add_theme_constant_override("shadow_offset_y", 2)
-			add_child(etiqueta)
-			_etiquetas_aliados[id] = etiqueta
-		var aliado := dron as Node3D
-		var distancia := dron_local.global_position.distance_to(aliado.global_position)
-		var posicion := aliado.global_position + Vector3.UP * 2.0
-		var proyectada := camara.unproject_position(posicion)
-		var visible := (
-			distancia >= 15.0
-			and not camara.is_position_behind(posicion)
-			and rectangulo.has_point(proyectada)
-		)
-		etiqueta.visible = visible
-		if visible:
-			var datos: Dictionary = NetworkManager.jugadores.get(id, {})
-			etiqueta.text = "%s · %.0f m" % [
-				str(datos.get("nombre", aliado.get_meta("nombre_jugador", tr("HUD_ALLY")))),
-				distancia,
-			]
-			etiqueta.add_theme_color_override(
-				"font_color",
-				_color_equipo(str(datos.get("equipo", "Equipo %d" % id)))
-			)
-			etiqueta.position = proyectada - etiqueta.size * 0.5
-	for id_variant in _etiquetas_aliados.keys():
-		var id := int(id_variant)
-		if not vigentes.has(id):
-			var etiqueta_eliminar: Label = _etiquetas_aliados[id]
-			if is_instance_valid(etiqueta_eliminar):
-				etiqueta_eliminar.queue_free()
-			_etiquetas_aliados.erase(id)
-
-func _colocar_ping_tactico() -> void:
-	var camara: Camera3D = get_viewport().get_camera_3d()
-	if not is_instance_valid(camara):
-		return
-	var origen_rayo := camara.project_ray_origin(get_viewport().get_visible_rect().size * 0.5)
-	var direccion_rayo := camara.project_ray_normal(get_viewport().get_visible_rect().size * 0.5)
-	var consulta := PhysicsRayQueryParameters3D.create(
-		origen_rayo,
-		origen_rayo + direccion_rayo * 800.0
-	)
-	if is_instance_valid(_dron_local_objetivo):
-		consulta.exclude = [_dron_local_objetivo.get_rid()]
-	var impacto := camara.get_world_3d().direct_space_state.intersect_ray(consulta)
-	var posicion := origen_rayo + direccion_rayo * 100.0
-	if impacto.has("position") and impacto["position"] is Vector3:
-		posicion = impacto["position"]
-	NetworkManager.enviar_ping_tactico(TIPOS_PING[_indice_tipo_ping], posicion)
-
-func _actualizar_indicador_ping() -> void:
-	if not is_instance_valid(_indicador_ping):
-		return
-	var etiquetas: Dictionary = {
-		"fuego": tr("PING_FIRE"),
-		"agua": tr("PING_WATER"),
-		"peligro": tr("PING_DANGER"),
-	}
-	_indicador_ping.text = tr("HUD_PING_GUIDE") % str(etiquetas[TIPOS_PING[_indice_tipo_ping]])
-
-func _al_recibir_ping_tactico(tipo: String, posicion: Vector3, emisor_id: int) -> void:
-	var datos: Dictionary = NetworkManager.jugadores.get(emisor_id, {})
-	var nombre := str(datos.get("nombre", tr("HUD_PILOT")))
-	var etiquetas: Dictionary = {
-		"fuego": tr("PING_FIRE"),
-		"agua": tr("PING_WATER"),
-		"peligro": tr("PING_DANGER"),
-	}
-	var etiqueta := Label.new()
-	etiqueta.name = "Ping_%d" % Time.get_ticks_msec()
-	etiqueta.size = Vector2(200.0, 26.0)
-	etiqueta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	etiqueta.add_theme_font_size_override("font_size", 13)
-	etiqueta.add_theme_color_override(
-		"font_color",
-		Color("#ff594b") if tipo == "peligro" else (Color("#55dcff") if tipo == "agua" else Color("#ffcf4f"))
-	)
-	add_child(etiqueta)
-	var flecha := Label.new()
-	flecha.size = Vector2(32.0, 32.0)
-	flecha.text = "▲"
-	flecha.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	flecha.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	flecha.add_theme_font_size_override("font_size", 24)
-	flecha.add_theme_color_override("font_color", etiqueta.get_theme_color("font_color"))
-	flecha.visible = false
-	add_child(flecha)
-	_pings_tacticos.append({
-		"tipo": tipo,
-		"posicion": posicion,
-		"emisor": nombre,
-		"expira": Time.get_ticks_msec() + 8000,
-		"etiqueta": etiqueta,
-		"flecha": flecha,
-	})
-	_actualizar_pings_tacticos()
-
-func _actualizar_pings_tacticos() -> void:
-	var camara: Camera3D = get_viewport().get_camera_3d()
-	var rectangulo := get_viewport().get_visible_rect()
-	var ahora := Time.get_ticks_msec()
-	var indice := _pings_tacticos.size() - 1
-	while indice >= 0:
-		var ping: Dictionary = _pings_tacticos[indice]
-		var etiqueta: Label = ping["etiqueta"]
-		var flecha: Label = ping["flecha"]
-		if ahora >= int(ping["expira"]):
-			if is_instance_valid(etiqueta):
-				etiqueta.queue_free()
-			if is_instance_valid(flecha):
-				flecha.queue_free()
-			_pings_tacticos.remove_at(indice)
-			indice -= 1
-			continue
-		if not is_instance_valid(camara):
-			etiqueta.visible = false
-			flecha.visible = false
-			indice -= 1
-			continue
-		var posicion: Vector3 = ping["posicion"]
-		var proyectada := camara.unproject_position(posicion)
-		var detras := camara.is_position_behind(posicion)
-		var dentro := not detras and rectangulo.has_point(proyectada)
-		var tipo := str(ping["tipo"])
-		var nombre_tipo: String = {
-			"fuego": tr("PING_FIRE_SHORT"),
-			"agua": tr("PING_WATER_SHORT"),
-			"peligro": tr("PING_DANGER"),
-		}.get(tipo, tr("PING_UNKNOWN"))
-		etiqueta.text = "%s · %s" % [nombre_tipo, str(ping["emisor"])]
-		etiqueta.visible = dentro
-		flecha.visible = not dentro
-		if dentro:
-			etiqueta.position = proyectada - etiqueta.size * 0.5
-		else:
-			var direccion := proyectada - rectangulo.size * 0.5
-			if detras:
-				direccion = -direccion
-			if direccion.length_squared() < 0.001:
-				direccion = Vector2.UP
-			direccion = direccion.normalized()
-			var limites := rectangulo.size * 0.5 - Vector2(28.0, 28.0)
-			var escala_x := limites.x / absf(direccion.x) if absf(direccion.x) > 0.001 else INF
-			var escala_y := limites.y / absf(direccion.y) if absf(direccion.y) > 0.001 else INF
-			flecha.position = (
-				rectangulo.size * 0.5 + direccion * minf(escala_x, escala_y)
-				- flecha.size * 0.5
-			)
-			flecha.rotation = direccion.angle() + PI * 0.5
-		indice -= 1
 
 func _registrar_evento(texto: String) -> void:
 	if not is_instance_valid(_texto_eventos):
@@ -1636,70 +1257,7 @@ func _traducir_evento(texto: String) -> String:
 		var nombre := texto.substr(0, indice_apagado)
 		var celdas := texto.substr(indice_apagado + 7).to_int()
 		return tr("HUD_EVENT_EXTINGUISHED") % [nombre, celdas]
-	var partes_ping := texto.split(": ", false, 1)
-	if partes_ping.size() == 2:
-		var tipo_ping: String = {
-			"Fuego aquí": tr("PING_FIRE"),
-			"Necesito agua": tr("PING_WATER"),
-			"Peligro": tr("PING_DANGER"),
-		}.get(partes_ping[1], "")
-		if not tipo_ping.is_empty():
-			return tr("HUD_EVENT_PING") % [partes_ping[0], tipo_ping]
 	return tr(texto)
-
-func _al_recibir_evento_tactico(texto: String) -> void:
-	_registrar_evento(texto)
-
-func _mostrar_marcador_final(resultados: Array) -> void:
-	var lineas := PackedStringArray([tr("HUD_FINAL_SCORE")])
-	for dato: Variant in resultados:
-		if not dato is Dictionary:
-			continue
-		var jugador: Dictionary = dato
-		lineas.append(
-			tr("HUD_PLAYER_SCORE_LINE")
-			% [
-				str(jugador.get("nombre", tr("HUD_PILOT"))),
-				_traducir_rol(str(jugador.get("rol_dron", "explorador"))),
-				int(jugador.get("celdas_apagadas", 0)),
-				int(jugador.get("agua_usada", 0)),
-				int(jugador.get("asistencias", 0)),
-			]
-		)
-	_texto_marcador_final.text = "\n".join(lineas)
-	_panel_marcador_final.visible = true
-
-func _actualizar_indicador_ping_actual() -> void:
-	_actualizar_indicador_ping()
-
-func _icono_rol(rol: String) -> String:
-	match rol:
-		"cisterna":
-			return "[C]"
-		"tactico":
-			return "[T]"
-		_:
-			return "[E]"
-
-func _traducir_rol(rol: String) -> String:
-	match rol:
-		"cisterna":
-			return tr("ROLE_TANKER")
-		"tactico":
-			return tr("ROLE_TACTICIAN")
-		_:
-			return tr("ROLE_SCOUT")
-
-func _color_equipo(equipo: String) -> Color:
-	var colores: Array[Color] = [
-		Color("#54e6ff"),
-		Color("#ffa943"),
-		Color("#d47bff"),
-		Color("#83e36a"),
-		Color("#ff7190"),
-		Color("#f2e85b"),
-	]
-	return colores[absi(equipo.hash()) % colores.size()]
 
 func _crear_indicador_viento() -> void:
 	var panel_meteorologia: Panel = get_node_or_null(
@@ -1824,15 +1382,6 @@ func _actualizar_etiqueta_rol() -> void:
 			_etiqueta_rol.text = tr("HUD_TACTIC_CURRENT_WIND") % _punto_cardinal(_viento_direccion)
 
 func _al_cambiar_viento(direccion: Vector2, velocidad: float) -> void:
-	var ahora_ms := Time.get_ticks_msec()
-	if (
-		_viento_inicializado
-		and ahora_ms - _ultimo_evento_viento_ms >= 5000
-		and (not multiplayer.has_multiplayer_peer() or multiplayer.is_server())
-	):
-		NetworkManager.publicar_evento_tactico("Viento cambia")
-		_ultimo_evento_viento_ms = ahora_ms
-	_viento_inicializado = true
 	if direccion.length_squared() > 0.0:
 		_viento_direccion = direccion.normalized()
 	if is_instance_valid(flecha_viento):

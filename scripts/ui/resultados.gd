@@ -24,9 +24,6 @@ func _ready() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	boton_reintentar.text = tr("RESULT_RETRY")
 	boton_menu.text = tr("RESULT_MENU")
-	boton_reintentar.disabled = (
-		not NetworkManager.codigo_sala.is_empty() and not NetworkManager.es_anfitrion_local()
-	)
 	boton_reintentar.pressed.connect(MissionResults.reintentar)
 	boton_menu.pressed.connect(MissionResults.volver_al_menu)
 	_mostrar_resultado()
@@ -46,8 +43,8 @@ func _mostrar_resultado() -> void:
 	var agua_desperdiciada := maxf(float(datos.get("wasted_water_time", 0.0)), 0.0)
 	var celdas_bosque_conservadas: int = int(datos.get("celdas_bosque_conservadas", 0))
 	var celdas_bosque_totales: int = int(datos.get("celdas_bosque_totales", 0))
-	var celdas_apagadas_por_equipo: int = int(
-		datos.get("celdas_apagadas_por_equipo", 0)
+	var celdas_apagadas_con_agua: int = int(
+		datos.get("celdas_apagadas_con_agua", 0)
 	)
 	var bosque_perdido_pct: float = clampf(
 		float(datos.get("porcentaje_bosque_perdido", 100.0)),
@@ -69,11 +66,12 @@ func _mostrar_resultado() -> void:
 		puntos_ganados,
 		puntos_totales,
 	]
-	etiqueta_estado.text = (
-		tr("RESULT_TIME_EXPIRED")
-		if motivo == "tiempo_agotado"
-		else (tr("RESULT_COMPLETED") if victoria else tr("RESULT_FAILED"))
-	)
+	var texto_estado := tr("RESULT_COMPLETED") if victoria else tr("RESULT_FAILED")
+	if motivo == "tiempo_agotado":
+		texto_estado = tr("RESULT_TIME_EXPIRED")
+	elif motivo == "combustible_agotado":
+		texto_estado = tr("RESULT_FUEL_EXHAUSTED")
+	etiqueta_estado.text = texto_estado
 	etiqueta_estado.add_theme_color_override(
 		"font_color",
 		Color("#74d7a1") if victoria else Color("#ff7b72")
@@ -91,7 +89,7 @@ func _mostrar_resultado() -> void:
 	]
 	etiqueta_nota_bosque.text = tr("RESULT_FOREST_CELL_NOTE")
 	etiqueta_celdas_apagadas.text = (
-		tr("RESULT_WATER_EXTINGUISHED_CELLS") % celdas_apagadas_por_equipo
+		tr("RESULT_WATER_EXTINGUISHED_CELLS") % celdas_apagadas_con_agua
 	)
 	etiqueta_integridad_dron.text = tr("RESULT_DRONE_INTEGRITY") % integridad_dron_pct
 	etiqueta_objetivos.text = (
@@ -107,7 +105,7 @@ func _mostrar_resultado() -> void:
 
 
 func _calcular_puntos_ganados(datos: Dictionary, estrellas: float) -> int:
-	if str(datos.get("motivo", "")) == "tiempo_agotado":
+	if str(datos.get("motivo", "")) in ["tiempo_agotado", "combustible_agotado"]:
 		return 0
 	var focos_apagados: int = maxi(int(datos.get("focos_apagados", 0)), 0)
 	return focos_apagados * 100 + int(roundf(estrellas * 250.0))
@@ -117,6 +115,8 @@ func _calcular_estrellas(datos: Dictionary) -> float:
 	var victoria: bool = bool(datos.get("victoria", false))
 	var aterrizo_en_base: bool = bool(datos.get("aterrizo_en_base", false))
 	var tiempo_segundos: float = maxf(float(datos.get("tiempo_segundos", INF)), 0.0)
+	var motivo: String = str(datos.get("motivo", ""))
+	var incendio_controlado: bool = motivo == "incendio_controlado"
 	var bosque_perdido_pct: float = clampf(
 		float(datos.get("porcentaje_bosque_perdido", 100.0)),
 		0.0,
@@ -133,7 +133,11 @@ func _calcular_estrellas(datos: Dictionary) -> float:
 		100.0
 	)
 	var nota: float = 2.5
-	if not victoria or not aterrizo_en_base or bosque_perdido_pct > 60.0:
+	if (
+		not victoria
+		or (not aterrizo_en_base and not incendio_controlado)
+		or bosque_perdido_pct > 60.0
+	):
 		nota = 0.0
 	elif bosque_perdido_pct > 35.0:
 		nota = 1.0

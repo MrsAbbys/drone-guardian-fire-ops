@@ -514,7 +514,7 @@ func _generar_arboles_en_llamas() -> void:
 		arboles_en_llamas.append(tree)
 
 func _iniciar_simulacion_grilla() -> void:
-	if not NetworkManager.es_servidor_headless():
+	if DisplayServer.get_name() != "headless":
 		var vista := Node.new()
 		vista.name = "FireGridView"
 		vista.set_script(FIRE_GRID_VIEW_SCRIPT)

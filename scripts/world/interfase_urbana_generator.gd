@@ -17,7 +17,6 @@ func _ready() -> void:
 	GraphicsSettings.calidad_cambiada.connect(_aplicar_perfil_calidad)
 	FireGridServer.viento_cambiado.connect(_al_cambiar_viento)
 	FireGridServer.explosion_deposito.connect(_al_explotar_deposito)
-	NetworkManager.objetivo_critico_recibido.connect(_al_objetivo_critico_recibido_por_red)
 	_aplicar_perfil_calidad(GraphicsSettings.calidad_actual)
 	FirePool.precalentar()
 	rng.seed = semilla_mapa
@@ -46,8 +45,6 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if FireGridServer.explosion_deposito.is_connected(_al_explotar_deposito):
 		FireGridServer.explosion_deposito.disconnect(_al_explotar_deposito)
-	if NetworkManager.objetivo_critico_recibido.is_connected(_al_objetivo_critico_recibido_por_red):
-		NetworkManager.objetivo_critico_recibido.disconnect(_al_objetivo_critico_recibido_por_red)
 	super._exit_tree()
 
 func get_exact_ground_y(px: float, pz: float) -> float:
@@ -935,7 +932,7 @@ func _crear_cable_torre(inicio: Vector3, fin: Vector3) -> void:
 	_crear_cilindro_entre(self, "LineaAltaTension", inicio, fin, 0.12, _material(Color("#282d30"), 0.25))
 
 func _crear_niebla_ladera() -> void:
-	if NetworkManager.es_servidor_headless():
+	if DisplayServer.get_name() == "headless":
 		return
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color(0.68, 0.7, 0.73, 0.13)
@@ -978,15 +975,8 @@ func _al_cambiar_viento(direccion: Vector2, velocidad: float) -> void:
 func _al_explotar_deposito(posicion: Vector3, _radio: float) -> void:
 	_crear_efecto_explosion(posicion)
 
-func _al_objetivo_critico_recibido_por_red(datos: Dictionary) -> void:
-	if str(datos.get("estado", "")) != "PERDIDO" or int(datos.get("tipo", -1)) != 2:
-		return
-	var posicion: Variant = datos.get("posicion", Vector3.ZERO)
-	if posicion is Vector3:
-		_crear_efecto_explosion(posicion)
-
 func _crear_efecto_explosion(posicion: Vector3) -> void:
-	if NetworkManager.es_servidor_headless():
+	if DisplayServer.get_name() == "headless":
 		return
 	var explosion := GPUParticles3D.new()
 	explosion.name = "ExplosionDeposito"

@@ -18,8 +18,8 @@ const PERFILES: Dictionary = {
 		"msaa_3d": Viewport.MSAA_DISABLED,
 		"scaling_3d_scale": 0.67,
 		"visibility_range_end": 250.0,
-		"max_fire_effects": 48,
-		"max_particles_per_fire": 60,
+		"max_fire_effects": 24,
+		"max_particles_per_fire": 16,
 	},
 	Calidad.MEDIO: {
 		"fog_depth_end": 85.0,
@@ -30,8 +30,8 @@ const PERFILES: Dictionary = {
 		"msaa_3d": Viewport.MSAA_DISABLED,
 		"scaling_3d_scale": 0.85,
 		"visibility_range_end": 400.0,
-		"max_fire_effects": 80,
-		"max_particles_per_fire": 60,
+		"max_fire_effects": 40,
+		"max_particles_per_fire": 24,
 	},
 	Calidad.ALTO: {
 		"fog_depth_end": 100.0,
@@ -42,8 +42,8 @@ const PERFILES: Dictionary = {
 		"msaa_3d": Viewport.MSAA_DISABLED,
 		"scaling_3d_scale": 1.0,
 		"visibility_range_end": 700.0,
-		"max_fire_effects": 250,
-		"max_particles_per_fire": 120,
+		"max_fire_effects": 64,
+		"max_particles_per_fire": 32,
 	},
 }
 
