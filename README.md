@@ -136,7 +136,7 @@ Desde una terminal con Docker Compose iniciado:
 ```bash
 git clone --branch fix-restaurar-hito2 https://github.com/MrsAbbys/drone-guardian-fire-ops.git
 cd drone-guardian-fire-ops
-docker compose -f infrastructure/cluster/docker-compose.yml up -d --build
+docker compose -f infrastructure/cluster/docker-compose.yml up -d
 docker compose -f infrastructure/cluster/docker-compose.yml ps
 docker compose -f infrastructure/cluster/docker-compose.yml exec fireops-master bash
 ```
