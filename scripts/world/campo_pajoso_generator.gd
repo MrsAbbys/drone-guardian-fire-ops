@@ -597,7 +597,7 @@ func _crear_casa_rural(
 		Vector3(3.55, 0.24, 6.55),
 		Vector3(-1.2, 3.55, 0.0),
 		material_techo,
-		Vector3(0.0, 0.0, -0.55)
+		Vector3(0.0, 0.0, 0.55)
 	)
 	_add_box_visual(
 		casa,
@@ -605,7 +605,7 @@ func _crear_casa_rural(
 		Vector3(3.55, 0.24, 6.55),
 		Vector3(1.2, 3.55, 0.0),
 		material_techo,
-		Vector3(0.0, 0.0, 0.55)
+		Vector3(0.0, 0.0, -0.55)
 	)
 	_add_box_visual(
 		casa,

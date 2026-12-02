@@ -38,6 +38,12 @@ func _probar_integracion() -> void:
 	dron.global_position = Vector3(500.0, 100.0, 500.0)
 	for _marco in range(40):
 		await get_tree().process_frame
+	var casa_aguarague := escena.find_child("CasaDeCampo", true, false)
+	var techos_aguarague_correctos := _techos_suben_hacia_caballete(
+		casa_aguarague,
+		"TechoRojoIzquierdo",
+		"TechoRojoDerecho"
+	)
 
 	var vista := escena.find_child("FireGridView", true, false)
 	var pruebas_visuales_disponibles: bool = is_instance_valid(vista)
@@ -92,6 +98,8 @@ func _probar_integracion() -> void:
 	var correcto_modelo: bool = (
 		FireGridServer.activa
 		and FireGridServer.obtener_cantidad_ardiendo() == 5
+		and FireGridServer.get("_centros_foco") == [Vector2(55.0, -120.0)]
+		and techos_aguarague_correctos
 		and float(FireGridServer.get("_retardo_propagacion_restante")) == 0.0
 		and estados_no_iniciales == 0
 		and is_equal_approx(float(dron.get("agua_actual")), 0.0)
@@ -168,6 +176,33 @@ func _probar_integracion() -> void:
 	var dificultades_adicionales: Array[String] = ["baja", "alta"]
 	var vientos_adicionales: Array[String] = ["calmo", "intenso"]
 	var focos_esperados: Array[int] = [3, 7]
+	var centros_esperados: Array = [
+		[Vector2(390.0, -144.0), Vector2(-380.0, -190.0)],
+		[Vector2(-250.0, 340.0), Vector2(-55.0, 365.0)],
+	]
+	var centros_esperados_3d: Array = [
+		[
+			Vector3(390.0, 4.0, -144.0),
+			Vector3(-380.0, 0.0, -190.0),
+		],
+		[
+			Vector3(-250.0, 8.0, 340.0),
+			Vector3(-55.0, 8.0, 365.0),
+		],
+	]
+	var nombres_generadores: Array[String] = [
+		"CampoPajosoGenerator",
+		"InterfaseUrbanaGenerator",
+	]
+	var nombres_casas: Array[String] = ["CasaRural01", "CasaResidencial_00"]
+	var nombres_techos_izquierdos: Array[String] = [
+		"TechoAguasIzquierdo",
+		"FaldonTechoIzquierdo",
+	]
+	var nombres_techos_derechos: Array[String] = [
+		"TechoAguasDerecho",
+		"FaldonTechoDerecho",
+	]
 	for indice_escenario: int in range(ESCENAS_ADICIONALES.size()):
 		opciones_lanzamiento.call(
 			"prepare_launch",
@@ -185,14 +220,37 @@ func _probar_integracion() -> void:
 				== focos_esperados[indice_escenario]
 			)
 		)
+		var centros_actuales: Array = FireGridServer.get("_centros_foco")
+		var ubicaciones_correctas: bool = (
+			centros_actuales == centros_esperados[indice_escenario]
+		)
+		for centro: Vector2 in centros_esperados[indice_escenario]:
+			ubicaciones_correctas = (
+				ubicaciones_correctas
+				and _hay_foco_inicial_cerca(centro, 4.0)
+			)
+		var generador: Node = escenario.get_node(nombres_generadores[indice_escenario])
+		var casa: Node = generador.get_node_or_null(nombres_casas[indice_escenario])
+		var techos_correctos := _techos_suben_hacia_caballete(
+			casa,
+			nombres_techos_izquierdos[indice_escenario],
+			nombres_techos_derechos[indice_escenario]
+		)
+		for foco: Vector3 in centros_esperados_3d[indice_escenario]:
+			ubicaciones_correctas = (
+				ubicaciones_correctas
+				and _hay_ancla_visual_de_fuego(generador, foco)
+			)
+		ubicaciones_correctas = ubicaciones_correctas and techos_correctos
 		print(
-			"%s: focos_iniciales=%d"
+			"%s: focos_iniciales=%d centros=%s"
 			% [
 				escenario.name,
 				FireGridServer.obtener_cantidad_focos_iniciales(),
+				str(centros_actuales),
 			]
 		)
-		correcto = correcto and tiene_focos
+		correcto = correcto and tiene_focos and ubicaciones_correctas
 		escenario.queue_free()
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -254,6 +312,61 @@ func _registrar_fin_mision(
 	motivo: String
 ) -> void:
 	finales_observados.append(motivo)
+
+func _hay_foco_inicial_cerca(centro: Vector2, radio: float) -> bool:
+	var tamano: Vector2i = FireGridServer.obtener_tamano_celdas()
+	var origen: Vector2 = FireGridServer.obtener_origen()
+	var indices: Dictionary = FireGridServer.get("_indices_arboles_foco")
+	for indice_variant in indices:
+		var indice: int = int(indice_variant)
+		var celda := Vector2i(
+			indice % tamano.x,
+			floori(float(indice) / float(tamano.x))
+		)
+		var centro_celda := origen + Vector2(
+			(float(celda.x) + 0.5) * 2.0,
+			(float(celda.y) + 0.5) * 2.0
+		)
+		if centro_celda.distance_to(centro) <= radio:
+			return true
+	return false
+
+func _hay_ancla_visual_de_fuego(generador: Node, foco: Vector3) -> bool:
+	var arboles: Array = generador.get("arboles_en_llamas")
+	var posicion_foco := Vector2(foco.x, foco.z)
+	var altura_suelo: float = float(
+		generador.call("get_exact_ground_y", foco.x, foco.z)
+	)
+	for arbol_variant in arboles:
+		if not is_instance_valid(arbol_variant) or not arbol_variant is Node3D:
+			continue
+		var arbol: Node3D = arbol_variant as Node3D
+		var posicion_arbol := Vector2(arbol.global_position.x, arbol.global_position.z)
+		if posicion_arbol.distance_to(posicion_foco) > 0.001:
+			continue
+		var altura_correcta := is_equal_approx(
+			arbol.global_position.y,
+			altura_suelo + foco.y
+		)
+		var visibilidad_correcta := arbol.visible == is_zero_approx(foco.y)
+		return altura_correcta and visibilidad_correcta
+	return false
+
+func _techos_suben_hacia_caballete(
+	casa: Node,
+	nombre_izquierdo: String,
+	nombre_derecho: String
+) -> bool:
+	if not is_instance_valid(casa):
+		return false
+	var techo_izquierdo: Node3D = casa.get_node_or_null(nombre_izquierdo) as Node3D
+	var techo_derecho: Node3D = casa.get_node_or_null(nombre_derecho) as Node3D
+	if not is_instance_valid(techo_izquierdo) or not is_instance_valid(techo_derecho):
+		return false
+	return (
+		techo_izquierdo.transform.basis.x.y > 0.0
+		and techo_derecho.transform.basis.x.y < 0.0
+	)
 
 
 func _comprobar_arbol_seco_por_agua() -> bool:

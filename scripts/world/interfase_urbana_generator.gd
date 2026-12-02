@@ -475,7 +475,7 @@ func _crear_casa_residencial(
 		Vector3(8.4, 0.48, 13.8),
 		Vector3(-3.55, 6.0, 0.0),
 		material_techo,
-		Vector3(0.0, 0.0, -0.46)
+		Vector3(0.0, 0.0, 0.46)
 	)
 	_add_box_visual(
 		casa,
@@ -483,7 +483,7 @@ func _crear_casa_residencial(
 		Vector3(8.4, 0.48, 13.8),
 		Vector3(3.55, 6.0, 0.0),
 		material_techo,
-		Vector3(0.0, 0.0, 0.46)
+		Vector3(0.0, 0.0, -0.46)
 	)
 	_add_box_visual(
 		casa,

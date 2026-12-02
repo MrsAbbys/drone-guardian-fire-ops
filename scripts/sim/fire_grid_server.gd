@@ -49,7 +49,7 @@ var _bono_objetivos_otorgado: int = 0
 var _objetivos_finalizados: bool = false
 var _sistema_viento: Node
 var _retardo_propagacion_restante: float = 0.0
-var _centro_foco: Vector2 = Vector2.ZERO
+var _centros_foco: Array[Vector2] = []
 var _ultima_medicion_frente_ms: int = 0
 var _distancia_frente_anterior: float = 0.0
 var _radio_salto_chispas: float = 7.0
@@ -209,7 +209,7 @@ func detener() -> void:
 	tipo_objetivo_derrota = -1
 	_ultima_medicion_frente_ms = 0
 	_distancia_frente_anterior = 0.0
-	_centro_foco = Vector2.ZERO
+	_centros_foco.clear()
 	_total_celdas_apagadas_por_agua = 0
 
 func aplicar_agua(pos_mundo: Vector3, radio: float, cantidad: float) -> int:
@@ -801,75 +801,107 @@ func _encender_foco_inicial(
 	arboles_iniciales: Array[Node3D],
 	configuracion: Resource
 ) -> bool:
-	var centro_configurado: Variant = configuracion.get("centro_foco")
-	if not centro_configurado is Vector2:
-		push_error("La configuración de FireGrid tiene un centro de foco inválido.")
+	if not configuracion is ConfiguracionGrillaIncendio:
+		push_error("La configuración de FireGrid no puede definir los focos iniciales.")
 		return false
-	var centro: Vector2 = centro_configurado
-	_centro_foco = centro
+	var configuracion_tipada := configuracion as ConfiguracionGrillaIncendio
+	var centros: Array[Vector3] = configuracion_tipada.obtener_centros_foco_iniciales()
+	if centros.is_empty():
+		push_error("La configuración de FireGrid requiere centros de foco iniciales.")
+		return false
 	var radio: float = float(configuracion.get("radio_foco"))
 	var tamano: Vector2i = grilla.get("tamano_celdas")
 	_indices_arboles_foco.clear()
-	var candidatas: Array[Dictionary] = []
+	_centros_foco.clear()
 	var celdas_vistas: Dictionary = {}
 	var cantidad_inicial: int = clampi(
 		maxi(int(configuracion.get("cantidad_celdas_foco_inicial")), 3),
 		3,
 		MAX_CELDAS_FOCO_INICIAL
 	)
-	for pasada: int in range(2):
-		for arbol: Node3D in arboles_iniciales:
-			if (
-				not is_instance_valid(arbol)
-				or arbol.is_queued_for_deletion()
-				or not arbol.has_method("actualizar_estado_fuego")
-			):
-				continue
-			var posicion: Vector2 = Vector2(arbol.global_position.x, arbol.global_position.z)
-			var dentro_del_radio: bool = posicion.distance_to(centro) <= radio
-			if (pasada == 0 and not dentro_del_radio) or (pasada == 1 and dentro_del_radio):
-				continue
-			var celda: Vector2i = grilla.call("mundo_a_celda", posicion)
-			if (
-				celda.x < 0
-				or celda.y < 0
-				or celda.x >= tamano.x
-				or celda.y >= tamano.y
-			):
-				continue
-			var indice: int = celda.y * tamano.x + celda.x
-			if _combustible_temporal[indice] <= 0.0 or celdas_vistas.has(indice):
-				continue
-			celdas_vistas[indice] = true
-			candidatas.append({
-				"celda": celda,
-				"indice": indice,
-				"distancia": posicion.distance_to(centro),
-			})
-		if candidatas.size() >= cantidad_inicial:
-			break
-	candidatas.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return float(a["distancia"]) < float(b["distancia"])
-	)
-	if candidatas.size() < cantidad_inicial:
-		push_error(
-			"FireGridServer necesita %d árboles reales para iniciar el fuego, encontró %d."
-			% [cantidad_inicial, candidatas.size()]
-		)
+	if cantidad_inicial < centros.size():
+		push_error("FireGridServer requiere al menos una celda inicial por centro de fuego.")
 		return false
 	var estados_grilla: PackedByteArray = grilla.get("estado")
-	var cantidad_a_encender: int = mini(cantidad_inicial, candidatas.size())
-	for indice_candidata in range(cantidad_a_encender):
-		var candidata: Dictionary = candidatas[indice_candidata]
-		var celda: Vector2i = candidata["celda"]
-		var indice: int = candidata["indice"]
-		grilla.call("encender", celda)
-		if estados_grilla[indice] == ESTADO_ARDIENDO:
-			_indices_arboles_foco[indice] = true
-	if _indices_arboles_foco.size() != cantidad_a_encender:
+	for indice_centro in range(centros.size()):
+		var centro_3d: Vector3 = centros[indice_centro]
+		var centro := Vector2(centro_3d.x, centro_3d.z)
+		_centros_foco.append(centro)
+		var cantidad_centro: int = (
+			floori(float(cantidad_inicial) / float(centros.size()))
+			+ (1 if indice_centro < cantidad_inicial % centros.size() else 0)
+		)
+		var candidatas: Array[Dictionary] = []
+		for pasada: int in range(2):
+			for arbol: Node3D in arboles_iniciales:
+				if (
+					not is_instance_valid(arbol)
+					or arbol.is_queued_for_deletion()
+					or not arbol.has_method("actualizar_estado_fuego")
+				):
+					continue
+				var posicion := Vector2(arbol.global_position.x, arbol.global_position.z)
+				var distancia_centro := posicion.distance_squared_to(centro)
+				var pertenece_a_centro := true
+				for otro_indice in range(centros.size()):
+					if otro_indice == indice_centro:
+						continue
+					var otro_foco: Vector3 = centros[otro_indice]
+					if distancia_centro > posicion.distance_squared_to(
+						Vector2(otro_foco.x, otro_foco.z)
+					):
+						pertenece_a_centro = false
+						break
+				if not pertenece_a_centro:
+					continue
+				var dentro_del_radio := posicion.distance_to(centro) <= radio
+				if (
+					(pasada == 0 and not dentro_del_radio)
+					or (pasada == 1 and dentro_del_radio)
+				):
+					continue
+				var celda: Vector2i = grilla.call("mundo_a_celda", posicion)
+				if (
+					celda.x < 0
+					or celda.y < 0
+					or celda.x >= tamano.x
+					or celda.y >= tamano.y
+				):
+					continue
+				var indice: int = celda.y * tamano.x + celda.x
+				if (
+					_combustible_temporal[indice] <= 0.0
+					or celdas_vistas.has(indice)
+				):
+					continue
+				celdas_vistas[indice] = true
+				candidatas.append({
+					"celda": celda,
+					"indice": indice,
+					"distancia": posicion.distance_to(centro),
+				})
+			if candidatas.size() >= cantidad_centro:
+				break
+		candidatas.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return float(a["distancia"]) < float(b["distancia"])
+		)
+		if candidatas.size() < cantidad_centro:
+			push_error(
+				"FireGridServer necesita %d anclas con combustible en el centro %d; encontró %d."
+				% [cantidad_centro, indice_centro + 1, candidatas.size()]
+			)
+			return false
+		for indice_candidata in range(cantidad_centro):
+			var candidata: Dictionary = candidatas[indice_candidata]
+			var celda: Vector2i = candidata["celda"]
+			var indice: int = candidata["indice"]
+			grilla.call("encender", celda)
+			if estados_grilla[indice] == ESTADO_ARDIENDO:
+				_indices_arboles_foco[indice] = true
+	if _indices_arboles_foco.size() != cantidad_inicial:
 		push_error(
-			"FireGridServer no pudo encender los %d árboles iniciales."
-			% cantidad_a_encender
+			"FireGridServer no pudo encender las %d celdas iniciales."
+			% cantidad_inicial
 		)
 		return false
 	return true
@@ -956,7 +988,10 @@ func _medir_distancia_frente() -> float:
 			(float(celda.x) + 0.5) * CELDA_METROS,
 			(float(celda.y) + 0.5) * CELDA_METROS
 		)
-		distancia_maxima = maxf(distancia_maxima, posicion.distance_to(_centro_foco))
+		var distancia_al_foco := INF
+		for centro: Vector2 in _centros_foco:
+			distancia_al_foco = minf(distancia_al_foco, posicion.distance_to(centro))
+		distancia_maxima = maxf(distancia_maxima, distancia_al_foco)
 	return distancia_maxima
 
 func _emitir_deltas_pendientes() -> void:

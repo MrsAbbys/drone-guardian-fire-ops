@@ -472,6 +472,23 @@ func _crear_multimeshes() -> void:
 	_add_multimesh("RocasPequenas", FOREST_MESHES.crear_roca(semilla_mapa + 991, Vector3.ONE), FOREST_MESHES.material_vertex_color(), small_rock_transforms)
 
 func _generar_arboles_en_llamas() -> void:
+	var configuracion_tipada := configuracion_grilla_incendio as ConfiguracionGrillaIncendio
+	if not is_instance_valid(configuracion_tipada):
+		push_error("VegetationSpawner requiere una configuración de fuego válida.")
+		return
+	var centros: Array[Vector3] = (
+		configuracion_tipada.obtener_centros_foco_iniciales()
+	)
+	if (
+		centros.size() == 1
+		and Vector2(centros[0].x, centros[0].z) == FIRE_CENTER
+		and is_zero_approx(centros[0].y)
+	):
+		_generar_arboles_en_llamas_parque()
+		return
+	_generar_arboles_en_llamas_por_centros(centros)
+
+func _generar_arboles_en_llamas_parque() -> void:
 	var clusters: Array[Vector2] = []
 	var attempts := 0
 	while clusters.size() < cantidad_arboles_en_llamas and attempts < cantidad_arboles_en_llamas * 50:
@@ -512,6 +529,62 @@ func _generar_arboles_en_llamas() -> void:
 		add_child(tree)
 		tree_positions.append(point)
 		arboles_en_llamas.append(tree)
+
+func _generar_arboles_en_llamas_por_centros(
+	centros: Array[Vector3]
+) -> void:
+	if centros.is_empty():
+		push_error("El mapa requiere al menos un centro de fuego inicial.")
+		return
+	var cantidad_base: int = cantidad_arboles_en_llamas / centros.size()
+	var sobrantes: int = cantidad_arboles_en_llamas % centros.size()
+	var indice_arbol: int = 0
+	for indice_centro in range(centros.size()):
+		var centro: Vector3 = centros[indice_centro]
+		var punto_central := Vector2(centro.x, centro.z)
+		var cantidad_centro: int = cantidad_base + (1 if indice_centro < sobrantes else 0)
+		var puntos: Array[Vector2] = [punto_central]
+		var intentos: int = 0
+		while (
+			puntos.size() < cantidad_centro
+			and intentos < cantidad_centro * 100
+		):
+			intentos += 1
+			var angulo := rng.randf_range(0.0, TAU)
+			var radio := rng.randf_range(14.0, FIRE_RADIUS - 8.0)
+			var punto := punto_central + Vector2(cos(angulo), sin(angulo)) * radio
+			var separado := true
+			for existente in puntos:
+				if punto.distance_to(existente) < 7.0:
+					separado = false
+					break
+			if separado:
+				puntos.append(punto)
+		if puntos.size() < cantidad_centro:
+			push_error(
+				"No se pudieron ubicar todos los focos de fuego en el centro %d."
+				% indice_centro
+			)
+			return
+		for indice_punto in range(puntos.size()):
+			var punto: Vector2 = puntos[indice_punto]
+			var arbol := Node3D.new()
+			arbol.name = "ArbolSimuladoEnLlamas_%02d" % (indice_arbol + 1)
+			arbol.set_script(BURNING_TREE_SCRIPT)
+			arbol.call("configurar", hud, rng.randi_range(0, 3), rng.randi())
+			arbol.call("configurar_escala_humo_visual", escala_humo_incendio)
+			var altura := get_exact_ground_y(punto.x, punto.y)
+			if indice_punto == 0:
+				altura += centro.y
+			arbol.position = Vector3(punto.x, altura, punto.y)
+			arbol.rotation.y = rng.randf_range(0.0, TAU)
+			arbol.scale = Vector3.ONE * rng.randf_range(1.25, 1.75)
+			add_child(arbol)
+			if indice_punto == 0 and centro.y > 0.0:
+				arbol.visible = false
+			tree_positions.append(punto)
+			arboles_en_llamas.append(arbol)
+			indice_arbol += 1
 
 func _iniciar_simulacion_grilla() -> void:
 	if DisplayServer.get_name() != "headless":

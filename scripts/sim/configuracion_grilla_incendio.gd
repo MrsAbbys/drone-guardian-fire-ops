@@ -6,6 +6,7 @@ const CONFIGURACION_VIENTO_DEFAULT: Resource = preload("res://resources/sim/vien
 @export var origen: Vector2 = Vector2(-600.0, -600.0)
 @export var tamano_celdas: Vector2i = Vector2i(600, 600)
 @export var centro_foco: Vector2 = Vector2(55.0, -120.0)
+@export var centros_foco_iniciales: Array[Vector3] = []
 @export_range(1.0, 300.0, 0.5) var radio_foco: float = 65.0
 @export_range(1, 30, 1) var cantidad_celdas_foco_inicial: int = 5
 @export_range(10.0, 250.0, 1.0) var agua_por_celda_extincion: float = 100.0
@@ -41,3 +42,9 @@ const CONFIGURACION_VIENTO_DEFAULT: Resource = preload("res://resources/sim/vien
 @export var perfil_pastizal: Resource
 @export var perfil_vivienda: Resource
 @export var perfil_sin_combustible: Resource
+
+
+func obtener_centros_foco_iniciales() -> Array[Vector3]:
+	if not centros_foco_iniciales.is_empty():
+		return centros_foco_iniciales.duplicate()
+	return [Vector3(centro_foco.x, 0.0, centro_foco.y)]
