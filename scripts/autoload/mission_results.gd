@@ -80,7 +80,7 @@ func finalizar_mision(victoria: bool, motivo: String = "mision_fallida") -> void
 	_motivo_final = motivo
 	resultado_actual = _crear_resultado(victoria)
 	mision_finalizada.emit(victoria, motivo)
-	_mostrar_resultados(resultado_actual, ruta_mision)
+	call_deferred("_mostrar_resultados", resultado_actual, ruta_mision)
 
 
 func _crear_resultado(victoria: bool) -> Dictionary:

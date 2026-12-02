@@ -1148,8 +1148,13 @@ func _aplicar_dano_termico(delta: float) -> void:
 				hud_node.trigger_hartman_warning("fire_damage")
 
 func _comprobar_aterrizaje() -> void:
+	if not is_inside_tree():
+		return
 	if not is_instance_valid(helipad_node):
-		helipad_node = get_tree().get_first_node_in_group("base_helipad") as Node3D
+		var arbol_escena := get_tree()
+		if not is_instance_valid(arbol_escena):
+			return
+		helipad_node = arbol_escena.get_first_node_in_group("base_helipad") as Node3D
 		if not is_instance_valid(helipad_node):
 			return
 	if not _incendio_controlado():
