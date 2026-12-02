@@ -103,7 +103,8 @@ mismo script y deja el CSV en `results/` del host.
 
 ### Informe y resultados entregados
 
-El informe está en `docs/informe-final-equipo07.pdf`. El CSV en
+El informe entregado es el archivo
+[`docs/informe-final-equipo07.pdf`](docs/informe-final-equipo07.pdf). El CSV en
 `results/parallel_benchmark.csv` corresponde a una ejecución posterior de
 Docker Compose con la configuración predeterminada del script (tres
 repeticiones). No debe confundirse con la Tabla 2 del informe, que documenta
